@@ -100,6 +100,42 @@ describe('v-druxt-sockets', () => {
     })
   })
 
+  test('sends every value of a field that has several', () => {
+    const $sockets = fakeSockets()
+    const wrapper = mountWith(
+      `<form v-druxt-sockets:send.submit="'game:A'">
+        <input type="checkbox" name="tag" value="first" checked>
+        <input type="checkbox" name="tag" value="second" checked>
+        <input type="checkbox" name="tag" value="third" checked>
+        <input name="answer" value="42">
+        <input name="__proto__" value="x">
+      </form>`,
+      { $sockets }
+    )
+    wrapper.element.dispatchEvent(new Event('submit', { cancelable: true }))
+    const [, , payload] = $sockets.send.mock.calls[0]
+    expect(payload.tag).toEqual(['first', 'second', 'third'])
+    expect(payload.answer).toBe('42')
+    expect(Object.keys(payload)).toEqual(['tag', 'answer', '__proto__'])
+  })
+
+  test('a detail that is not an object goes in one', () => {
+    const $sockets = fakeSockets()
+    const wrapper = mountWith(`<div v-druxt-sockets:send.pick="'game:A'" />`, {
+      $sockets,
+    })
+    const pick = (detail) =>
+      wrapper.element.dispatchEvent(new CustomEvent('pick', { detail }))
+    ;[3, 0, 'red', false, ['a', 'b']].forEach(pick)
+    expect($sockets.send.mock.calls.map(([, , payload]) => payload)).toEqual([
+      { detail: 3 },
+      { detail: 0 },
+      { detail: 'red' },
+      { detail: false },
+      { detail: ['a', 'b'] },
+    ])
+  })
+
   test("sends another event's detail", () => {
     const $sockets = fakeSockets()
     const wrapper = mountWith(`<div v-druxt-sockets:send.pick="'game:A'" />`, {

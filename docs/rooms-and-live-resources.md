@@ -43,6 +43,11 @@ lobby.on('created', ({ payload: { code, secret } }) => {
 lobby.send('create', { title })
 ```
 
+A message sent before the socket is open is lost. Send `create` from something
+the visitor does, such as a button that is disabled until
+`$sockets.state.connected`. [In the browser](channels.md#in-the-browser) has
+the rule.
+
 Options: `kind` (`room`), `length` of a code (4), `secrets` (false), `max`
 rooms at once (200), `unjoinedMs` (10 minutes) and `emptyMs` (15 minutes),
 after which a room nobody joined, or nobody is left in, ends. The members of a

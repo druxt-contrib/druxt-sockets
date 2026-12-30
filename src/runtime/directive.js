@@ -9,7 +9,9 @@
  *
  * `v-druxt-sockets:send.<event>="channel"` sends each DOM `<event>` on the
  * element as a message of that type: a form's fields for `submit` on a form
- * (the page stays put), else the event's `detail`.
+ * (the page stays put), else the event's `detail`. A field with several values
+ * sends them as an array, and a detail that is not an object is sent in one, as
+ * `{ detail }`.
  *
  * Without `$sockets`, as in a server render, it does nothing.
  *
@@ -55,13 +57,32 @@ const receive = (el, channel, sockets, context, modifiers) => {
   }
 }
 
+/** A form's fields: an array for each name that has more than one value. */
+const fields = (form) => {
+  const data = new FormData(form)
+  return Object.fromEntries(
+    [...new Set(data.keys())].map((name) => {
+      const values = data.getAll(name)
+      return [name, values.length > 1 ? values : values[0]]
+    })
+  )
+}
+
+/** An event's detail as a payload, which the server takes only as an object. */
+const detailed = ({ detail }) => {
+  if (detail === null || detail === undefined) return {}
+  return typeof detail === 'object' && !Array.isArray(detail)
+    ? detail
+    : { detail }
+}
+
 const send = (el, channel, sockets, modifiers) => {
   const type = Object.keys(modifiers)[0]
   const handler = (event) => {
-    let payload = event.detail || {}
+    let payload = detailed(event)
     if (type === 'submit' && el instanceof HTMLFormElement) {
       event.preventDefault()
-      payload = Object.fromEntries(new FormData(el))
+      payload = fields(el)
     }
     sockets.send(type, channel, payload)
   }

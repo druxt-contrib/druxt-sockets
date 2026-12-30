@@ -404,6 +404,11 @@ export function createSockets(context, options = {}) {
     },
     ready,
     connect,
+    /** Connect once `ready`, unless `connect` or `disconnect` came first. */
+    start: () =>
+      ready.then(() => {
+        if (!stopped && !socket) connect()
+      }),
     /** Close the socket until `connect` is called again. */
     disconnect() {
       stopped = true
@@ -488,12 +493,15 @@ function watchContent(context, sockets, { freshFor, holds, win }) {
         for (const id of Object.keys(byId || {})) flush(type, id)
     // Before Druxt 0.25 a list keeps the place of what was flushed, empty.
     const lists = change.lists || change.everything
-    const { collections, views } = store.state.druxt || {}
+    const { collections } = store.state.druxt || {}
     for (const type of Object.keys(collections || {}))
       if (lists || flushed.has(type))
         store.commit('druxt/flushCollection', { type })
-    if (lists && views !== undefined)
+    // The view and menu stores keep their own answers, and are beside `druxt`.
+    if (lists && store.state['druxt/views'])
       store.commit('druxt/views/flushResults', {})
+    if (lists && store.state.druxtMenu)
+      store.commit('druxtMenu/flushEntities', {})
     const refetched = []
     const visit = (vm) => {
       const drafting =

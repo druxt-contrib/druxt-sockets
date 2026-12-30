@@ -224,6 +224,38 @@ describe('createSockets', () => {
     await bare.ready
   })
 
+  test('start connects once Nuxt is ready, unless told otherwise since', async () => {
+    const before = FakeSocket.last
+    const early = (act) => {
+      let mounted
+      const sockets = createSockets(
+        { store: store() },
+        {
+          window: win({ onNuxtReady: (fn) => (mounted = fn) }),
+          WebSocket: FakeSocket,
+        }
+      )
+      const started = sockets.start()
+      act(sockets)
+      mounted()
+      return started
+    }
+    await early((sockets) => sockets.disconnect())
+    expect(FakeSocket.last).toBe(before)
+
+    await early(() => {})
+    expect(FakeSocket.last).not.toBe(before)
+
+    // One that was asked for already is the one there is.
+    let asked
+    await early((sockets) => {
+      sockets.disconnect()
+      sockets.connect()
+      asked = FakeSocket.last
+    })
+    expect(FakeSocket.last).toBe(asked)
+  })
+
   test('backs off, and survives a socket that cannot be made', () => {
     let fail = true
     const Throwing = function (url) {
@@ -454,8 +486,10 @@ describe('content changes', () => {
         },
       },
       collections: { 'node--recipe': {} },
-      views: {},
     },
+    // As their stores register: beside `druxt`, not inside it.
+    'druxt/views': { results: {} },
+    druxtMenu: { entities: {}, loaded: {} },
   })
 
   test('flushes what the change names and refetches what shows it', async () => {
@@ -586,6 +620,7 @@ describe('content changes', () => {
     expect(s.commit.mock.calls.splice(0)).toEqual([
       ['druxt/flushCollection', { type: 'node--recipe' }],
       ['druxt/views/flushResults', {}],
+      ['druxtMenu/flushEntities', {}],
     ])
     change([])
     expect(s.commit.mock.calls).toEqual([
@@ -593,10 +628,11 @@ describe('content changes', () => {
       ['druxt/flushResource', { type: 'node--recipe', id: 'u2' }],
       ['druxt/flushCollection', { type: 'node--recipe' }],
       ['druxt/views/flushResults', {}],
+      ['druxtMenu/flushEntities', {}],
     ])
   })
 
-  test('everything, on a store without views or resources', () => {
+  test('everything, on a store without views, menus or resources', () => {
     const { s, change } = setup({ druxt: { resources: { 'node--a': null } } })
     change([])
     expect(s.commit).not.toHaveBeenCalled()

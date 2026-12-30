@@ -69,7 +69,8 @@ arrives as a `druxt-sockets:<type>` event on the element, with the payload as
 `detail`, and `data-druxt-sockets-connected` is set while the socket is open.
 `v-druxt-sockets:send.<event>` sends each DOM event of that name as a message:
 a form's fields for `submit`, without leaving the page, else the event's
-`detail`.
+`detail`. A field with several values is sent as an array, and a `detail` that
+isn't an object as `{ detail }`.
 
 ```vue
 <section v-druxt-sockets="`room:${code}`" @druxt-sockets:wave="onWave">
