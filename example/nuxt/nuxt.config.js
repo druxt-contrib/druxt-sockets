@@ -1,5 +1,6 @@
 import fs from 'fs'
 import path from 'path'
+import name from './naming'
 
 // The Drupal backend this example talks to.
 //
@@ -25,6 +26,9 @@ const baseUrl =
   'http://druxt-sockets.ddev.site'
 
 export default {
-  buildModules: ['druxt', '@druxt-contrib/sockets'],
+  buildModules: ['druxt'],
+  // A module, not a build module: it attaches to the server `nuxt start` runs.
+  modules: ['@druxt-contrib/sockets'],
+  sockets: { handlers: '~/sockets.js', name },
   druxt: { baseUrl },
 }

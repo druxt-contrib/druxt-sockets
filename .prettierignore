@@ -21,3 +21,6 @@ example/drupal/vendor/
 example/drupal/web/
 example/nuxt/dist/
 example/nuxt/.nuxt/
+
+# Lodash templates Nuxt fills in; not JavaScript until it does.
+templates/

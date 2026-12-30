@@ -1,58 +1,169 @@
-import NuxtModule from '../src'
+import { resolve } from 'path'
+import DruxtSocketsModule from '../src'
+const server = require('../src/server')
 
-const options = {
-  baseUrl: 'https://demo-api.druxtjs.org',
-  endpoint: '/jsonapi',
+/** A module container stand-in that records what the module asks of Nuxt. */
+const container = (options = {}) => {
+  const hooks = {}
+  return {
+    hooks,
+    addPlugin: jest.fn(),
+    addServerMiddleware: jest.fn(),
+    nuxt: {
+      hook: jest.fn((name, fn) => {
+        hooks[name] = fn
+      }),
+      resolver: { resolvePath: (p) => resolve(__dirname, p) },
+    },
+    options: { build: {}, ...options },
+  }
 }
 
-let mock
+describe('DruxtSocketsModule', () => {
+  beforeAll(() => {
+    jest.spyOn(server, 'attachSockets').mockImplementation(() => ({}))
+  })
+  afterAll(() => server.attachSockets.mockRestore())
+  const env = process.env.DRUXT_SOCKETS_SECRET
+  afterEach(() => {
+    process.env.DRUXT_SOCKETS_SECRET = env
+    server.attachSockets.mockClear()
+  })
 
-describe('DruxtModule Nuxt module', () => {
-  beforeEach(() => {
-    mock = {
-      addModule: jest.fn(),
-      addTemplate: jest.fn(),
-      extendRoutes: jest.fn(),
-      nuxt: {
-        hook: jest.fn(),
+  test('adds the client plugin, the components and the package to transpile', () => {
+    const mock = container()
+    DruxtSocketsModule.call(mock)
+    expect(mock.addPlugin).toHaveBeenCalledWith(
+      expect.objectContaining({
+        fileName: 'druxt-sockets/plugin.js',
+        mode: 'client',
+        options: {
+          client: expect.stringMatching(/runtime\/client\.js$/),
+          path: '/_sockets',
+          refresh: true,
+        },
+      })
+    )
+    expect(mock.addPlugin).toHaveBeenCalledWith({
+      src: expect.stringMatching(/templates\/directive\.js$/),
+      fileName: 'druxt-sockets/directive.js',
+      options: {
+        directive: expect.stringMatching(/runtime\/directive\.js$/),
       },
-      options: {},
-      NuxtModule,
-    }
+    })
+    expect(mock.options.alias['@druxt-contrib/sockets/mixins']).toMatch(
+      /runtime\/mixins\.js$/
+    )
+    expect(mock.options.build.transpile).toEqual(['@druxt-contrib/sockets'])
+    const dirs = []
+    mock.hooks['components:dirs'](dirs)
+    expect(dirs).toHaveLength(1)
+
+    // Called twice, the package is listed once.
+    DruxtSocketsModule.call(mock)
+    expect(mock.options.build.transpile).toEqual(['@druxt-contrib/sockets'])
   })
 
-  test('Init', () => {
-    // Add Nuxt hook mock handler.
-    const dirs = []
-    mock.nuxt.hook = jest.fn((hook, fn) => fn(dirs))
+  test('mounts the purge endpoint only with a secret', () => {
+    delete process.env.DRUXT_SOCKETS_SECRET
+    const without = container()
+    DruxtSocketsModule.call(without)
+    expect(without.addServerMiddleware).not.toHaveBeenCalled()
 
-    // Call Druxt module with module options.
-    NuxtModule.call(mock, options)
-
-    // Expect that:
-    // - The components:dirs hook was invoked.
-    // - One directory is present.
-    expect(mock.nuxt.hook).toHaveBeenCalledWith(
-      'components:dirs',
-      expect.any(Function)
+    const withOption = container({ sockets: { path: '/_live' } })
+    DruxtSocketsModule.call(withOption, { secret: 's' })
+    expect(withOption.addServerMiddleware).toHaveBeenCalledWith(
+      expect.objectContaining({ path: '/_live/purge' })
     )
-    expect(dirs.length).toBe(1)
+
+    process.env.DRUXT_SOCKETS_SECRET = 'from-env'
+    const withEnv = container()
+    DruxtSocketsModule.call(withEnv)
+    expect(withEnv.addServerMiddleware).toHaveBeenCalled()
   })
 
-  test('Init without module options', () => {
-    // The `moduleOptions = {}` default is a branch, and calling the module
-    // with options every time never takes it. Nuxt calls a module with no
-    // options whenever it is registered as a bare string in `buildModules`,
-    // which is how the example application registers this one.
-    const dirs = []
-    mock.nuxt.hook = jest.fn((hook, fn) => fn(dirs))
+  test('attaches to the server Nuxt listens on, with the site handlers', () => {
+    const mock = container({
+      druxt: { baseUrl: 'https://drupal.test', endpoint: '/api' },
+    })
+    const name = () => 'x'
+    const readTag = () => null
+    const whoIs = () => null
+    const address = () => ''
+    const tags = { 'shop:stock': ['node--product'] }
+    DruxtSocketsModule.call(mock, {
+      handlers: 'fixtures/handlers.js',
+      name,
+      readTag,
+      whoIs,
+      address,
+      tags,
+      rolesClaim: 'grants',
+      origins: ['https://cms.test'],
+    })
+    const http = {}
+    mock.hooks.listen(http)
+    const [target, options] = server.attachSockets.mock.calls[0]
+    expect(target).toBe(http)
+    expect(options.drupalUrl).toBe('https://drupal.test')
+    expect(options).toMatchObject({
+      name,
+      readTag,
+      whoIs,
+      address,
+      tags,
+      endpoint: '/api',
+      rolesClaim: 'grants',
+      origins: ['https://cms.test'],
+    })
+    expect(options.handlers).toEqual({
+      room: { drupalUrl: 'https://drupal.test', log: options.log },
+    })
+    const write = jest
+      .spyOn(process.stdout, 'write')
+      .mockImplementation(() => true)
+    options.log('hello')
+    expect(write).toHaveBeenCalledWith('druxt-sockets: hello\n')
+    write.mockRestore()
+  })
 
-    NuxtModule.call(mock)
+  test('takes a handlers file with a default export, and none at all', () => {
+    const esm = container()
+    DruxtSocketsModule.call(esm, {
+      handlers: 'fixtures/handlers-esm.js',
+      drupalUrl: 'https://other.test',
+    })
+    esm.hooks.listen({})
+    expect(server.attachSockets.mock.calls[0][1].handlers).toEqual({
+      game: 'https://other.test',
+    })
 
-    expect(mock.nuxt.hook).toHaveBeenCalledWith(
-      'components:dirs',
-      expect.any(Function)
-    )
-    expect(dirs.length).toBe(1)
+    const none = container()
+    DruxtSocketsModule.call(none)
+    none.hooks.listen({})
+    expect(server.attachSockets.mock.calls[1][1].handlers).toEqual({})
+  })
+
+  test('a handlers file that is an ES module is loaded by Nuxt', () => {
+    const mock = container()
+    mock.nuxt.resolver.requireModule = jest.fn(() => ({
+      default: () => ({ room: {} }),
+    }))
+    DruxtSocketsModule.call(mock, { handlers: 'fixtures/handlers-module.js' })
+    mock.hooks.listen({})
+    expect(server.attachSockets.mock.calls[0][1].handlers).toEqual({ room: {} })
+
+    // Any other fault is the file's own, and is said as it is.
+    const broken = container()
+    DruxtSocketsModule.call(broken, { handlers: 'fixtures/handlers-broken.js' })
+    expect(() => broken.hooks.listen({})).toThrow('A fault of its own')
+  })
+
+  test('leaves the server alone when the site runs its own', () => {
+    const mock = container()
+    DruxtSocketsModule.call(mock, { server: false, secret: 's' })
+    expect(mock.hooks.listen).toBeUndefined()
+    expect(mock.addServerMiddleware).not.toHaveBeenCalled()
+    expect(mock.addPlugin).toHaveBeenCalled()
   })
 })

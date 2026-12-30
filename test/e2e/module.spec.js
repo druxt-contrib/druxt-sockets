@@ -19,11 +19,36 @@ test.describe('the example application', () => {
     expect(response.status()).toBe(200)
   })
 
-  test('renders the module component', async ({ page }) => {
+  test('opens the socket and lists who is here', async ({ page }) => {
+    const socket = page.waitForEvent('websocket', (ws) =>
+      ws.url().endsWith('/_sockets')
+    )
     await page.goto('/')
-    // The template's component renders "Hello world" through its default slot.
-    // Replace this with an assertion about your own component.
-    await expect(page.getByText('Hello world')).toBeVisible()
+    await socket
+    // By class: an <output> is a status too.
+    const presence = page.locator('.druxt-presence[role="status"]')
+    // At least this visitor: parallel projects share the page's channel.
+    await expect(presence.locator('li').first()).toBeVisible()
+  })
+
+  test('a component and a directive share an echo channel', async ({
+    page,
+  }) => {
+    await page.goto('/')
+    await expect(
+      page.locator('.echo-directive[data-druxt-sockets-connected]')
+    ).toBeAttached()
+
+    // The echo handler asks for presence; parallel projects share it.
+    await expect(page.locator('.echo-people')).not.toHaveText('0')
+
+    await page.getByRole('button', { name: 'Shout' }).click()
+    await expect(page.locator('.echo-component')).toHaveText('hello')
+
+    await page.getByRole('button', { name: 'Send' }).click()
+    await expect(page.locator('.echo-directive output')).toHaveText('hi')
+    // The form was sent over the socket, not submitted.
+    await expect(page).toHaveURL(/\/$/)
   })
 
   test('matches the committed baseline @visual', async ({ page }) => {
