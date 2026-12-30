@@ -476,22 +476,24 @@ function watchContent(context, sockets, { freshFor, holds, win }) {
     if (change.everything) told.clear()
     gather()
     const held = (type, id) => holds.some(({ fn }) => fn(type, id))
+    const flushed = new Set()
     const flush = (type, id) => {
-      if (!held(type, id)) store.commit('druxt/flushResource', { type, id })
+      if (held(type, id)) return
+      store.commit('druxt/flushResource', { type, id })
+      flushed.add(type)
     }
     for (const { type, id } of change.entities) flush(type, id)
     if (change.everything)
       for (const [type, byId] of Object.entries(resources))
         for (const id of Object.keys(byId || {})) flush(type, id)
-    if (change.lists || change.everything) {
-      const collections = (store.state.druxt || {}).collections || {}
-      for (const type of Object.keys(collections)) {
+    // Before Druxt 0.25 a list keeps the place of what was flushed, empty.
+    const lists = change.lists || change.everything
+    const { collections, views } = store.state.druxt || {}
+    for (const type of Object.keys(collections || {}))
+      if (lists || flushed.has(type))
         store.commit('druxt/flushCollection', { type })
-      }
-      if ((store.state.druxt || {}).views !== undefined) {
-        store.commit('druxt/views/flushResults', {})
-      }
-    }
+    if (lists && views !== undefined)
+      store.commit('druxt/views/flushResults', {})
     const refetched = []
     const visit = (vm) => {
       const drafting =

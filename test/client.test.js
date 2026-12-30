@@ -477,15 +477,31 @@ describe('content changes', () => {
     }
     const { s, sockets, change } = setup(state(), { window: { $nuxt: root } })
     change(['node:1'], 'u1')
-    expect(s.commit.mock.calls).toHaveLength(1)
-    expect(s.commit).toHaveBeenCalledWith('druxt/flushResource', {
-      type: 'node--recipe',
-      id: 'u1',
-    })
+    expect(s.commit.mock.calls).toEqual([
+      ['druxt/flushResource', { type: 'node--recipe', id: 'u1' }],
+      ['druxt/flushCollection', { type: 'node--recipe' }],
+    ])
     expect(fetched).toHaveBeenCalledTimes(1)
     await Promise.resolve()
     await Promise.resolve()
     expect(sockets.state.updatedAt).toBeGreaterThan(0)
+  })
+
+  test('a list with something that changed is flushed, and no other', () => {
+    const page = state()
+    page.druxt.collections['node--page'] = {}
+    const { s, sockets, change } = setup(page)
+    const flushed = () =>
+      s.commit.mock.calls
+        .splice(0)
+        .filter(([name]) => name === 'druxt/flushCollection')
+        .map(([, { type }]) => type)
+    change(['node:1'], 'u1')
+    expect(flushed()).toEqual(['node--recipe'])
+    // What is held stays in the store, so its list is whole.
+    sockets.hold((type, id) => id === 'u1')
+    change(['node:1'], 'u1')
+    expect(flushed()).toEqual([])
   })
 
   test('says what the page shows, and again what may have changed', () => {
@@ -559,8 +575,9 @@ describe('content changes', () => {
     sockets.on('content:changed', ({ payload }) =>
       flushed.push([payload.resources, s.commit.mock.calls.length])
     )
+    // The item, and the list it is in.
     change(['node:1'], 'u1')
-    expect(flushed).toEqual([[[['node--recipe', 'u1']], 1]])
+    expect(flushed).toEqual([[[['node--recipe', 'u1']], 2]])
   })
 
   test('everything, and lists, flush in bulk', () => {
