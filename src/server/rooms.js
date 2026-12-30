@@ -58,6 +58,7 @@ function createRooms({
 } = {}) {
   const rooms = new Map()
   const timers = new Map()
+  const ending = new Set()
   let hubApi = null
 
   const channelOf = (code) => `${kind}:${code}`
@@ -73,10 +74,11 @@ function createRooms({
   /** Ends a room: its members hear `ended` and leave, and the code is free. */
   const end = (code) => {
     const room = rooms.get(code)
-    if (!room) return false
+    if (!room || ending.has(code)) return false
     clearTimer(timers.get(code))
     timers.delete(code)
-    rooms.delete(code)
+    // The room is there until the last member is out, for their `leave`.
+    ending.add(code)
     if (hubApi) {
       const channel = channelOf(code)
       hubApi.broadcast(channel, 'ended', { code })
@@ -84,6 +86,8 @@ function createRooms({
       for (const client of hubApi.members(channel))
         hubApi.leave(client, channel)
     }
+    rooms.delete(code)
+    ending.delete(code)
     log(`${kind} ${code} ended`)
     return true
   }
@@ -140,8 +144,15 @@ function createRooms({
     },
     join(hub, channel, client, payload) {
       hubApi = hub
-      const room = rooms.get(codeOf(channel))
-      if (!room) return
+      const code = codeOf(channel)
+      if (code === 'new') return
+      const room = rooms.get(code)
+      // It ended once they were let in, so they missed the word of it. They
+      // would be in the next room with this code, unasked.
+      if (!room) {
+        hub.send(client, 'ended', channel, { code })
+        return hub.leave(client, channel)
+      }
       clearTimer(timers.get(room.code))
       timers.delete(room.code)
       if (join) return join(hub, channel, client, payload, room)
@@ -151,7 +162,7 @@ function createRooms({
       const room = rooms.get(codeOf(channel))
       if (!room) return
       // Empty for a while, and the room is over.
-      if (!hub.members(channel).length)
+      if (!ending.has(room.code) && !hub.members(channel).length)
         later(room.code, emptyMs, () => {
           if (!hub.members(channel).length) end(room.code)
         })
@@ -181,7 +192,6 @@ function createRooms({
         })
       }
       const room = rooms.get(code)
-      if (!room) return fail(hub, client, channel, `This ${kind} has ended.`)
       if (message) return message(hub, channel, client, type, payload, room)
       return fail(hub, client, channel, `The ${kind} does not know that.`)
     },

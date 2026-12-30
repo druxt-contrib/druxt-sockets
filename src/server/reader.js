@@ -10,6 +10,13 @@ const https = require('https')
 /** How many questions Drupal gets at once from this process. */
 const AT_ONCE = 8
 
+/** How many more may wait, and for how long. The rest are told no. */
+const WAITING = 5000
+const WAIT_FOR = 30 * 1000
+
+/** What a question gets that Drupal was not asked, as from a busy server. */
+const BUSY = { status: 503 }
+
 /** How long an answer for visitors is good, when no purge names it. */
 const GOOD_FOR = 60 * 1000
 
@@ -50,6 +57,7 @@ function createReader({
   endpoint = '/jsonapi',
   now = Date.now,
   keep = KEEP,
+  waiting = WAITING,
   request,
 } = {}) {
   const base = `/${endpoint.split('/').filter(Boolean).join('/')}`
@@ -83,6 +91,8 @@ function createReader({
     })
 
   const next = () => {
+    while (queue.length && now() - queue[0].at > WAIT_FOR)
+      queue.shift().resolve(BUSY)
     if (asking >= AT_ONCE || !queue.length) return
     asking++
     const { path, token, resolve } = queue.shift()
@@ -95,7 +105,8 @@ function createReader({
 
   const queued = (path, token) =>
     new Promise((resolve) => {
-      queue.push({ path, token, resolve })
+      if (queue.length >= waiting) return resolve(BUSY)
+      queue.push({ path, token, resolve, at: now() })
       next()
     })
 
@@ -109,7 +120,11 @@ function createReader({
     const known = shared.get(path)
     if (known && now() - known.at < GOOD_FOR) return known.answer
     const entry = { at: now(), tag: undefined }
-    entry.answer = ask(path).then((tag) => (entry.tag = tag))
+    entry.answer = ask(path).then((tag) => {
+      // Too busy is not an answer to keep.
+      if (tag === BUSY.status && shared.get(path) === entry) shared.delete(path)
+      return (entry.tag = tag)
+    })
     // Last again, as the first ones go when there are too many.
     shared.delete(path)
     shared.set(path, entry)
@@ -121,7 +136,8 @@ function createReader({
   let index = { at: 0, paths: null }
   const pathOf = async (type) => {
     if (!index.paths || now() - index.at >= INDEX_FOR) {
-      const paths = queued(base).then(({ status, body }) => {
+      // Not in the queue, which could refuse it: every address waits for it.
+      const paths = get(base).then(({ status, body }) => {
         const found = {}
         try {
           const { links } = status === 200 ? JSON.parse(body) : {}

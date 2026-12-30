@@ -20,6 +20,9 @@ const { addressOf, drupalPath } = require('./request')
 
 const DEFAULT_PATH = '/_sockets'
 
+/** How long a refused socket has to take its answer. */
+const REFUSE_MS = 5000
+
 /** The sockets attached last, for the purge endpoint under `nuxt dev`. */
 let current = null
 
@@ -80,7 +83,8 @@ const urlOf = (req) => {
  * open from; any, when unset. `readTag({ type, id }, { token, user, client })`
  * answers with the cache tag of a resource this reader may read, `true` when
  * its tag is not known, or null; by default Drupal is asked, at `drupalUrl`
- * and its JSON:API `endpoint`. `tags` maps other tags to the resource types
+ * and its JSON:API `endpoint`. A reader's token goes there as it is, so use
+ * `https:` for a Drupal that is not on this host or a network you trust. `tags` maps other tags to the resource types
  * they change (see the hub). A client's `request`, `{ headers, address }`, is
  * what its socket came with, for a handler to read a cookie from. The limits keep one visitor from holding the
  * server: sockets per address, messages per second per socket, and sign-in
@@ -163,6 +167,14 @@ function attachSockets(
     }
   }
 
+  /** Answers a refused upgrade and closes it, whatever its client does. */
+  const refuse = (socket, status) => {
+    const timer = setTimeout(() => socket.destroy(), REFUSE_MS)
+    if (timer.unref) timer.unref()
+    socket.once('close', () => clearTimeout(timer))
+    socket.end(`HTTP/1.1 ${status}\r\n\r\n`, () => socket.destroy())
+  }
+
   const onUpgrade = (req, socket, head) => {
     // Node has let go of this socket. An error nobody listens for, such as a
     // reset connection, is thrown and ends the process, on any path.
@@ -174,12 +186,12 @@ function attachSockets(
       return
     }
     if (!allowOrigin(req)) {
-      socket.end('HTTP/1.1 403 Forbidden\r\n\r\n')
+      refuse(socket, '403 Forbidden')
       return
     }
     const from = address(req)
     if ((perAddress.get(from) || 0) >= maxPerAddress) {
-      socket.end('HTTP/1.1 429 Too Many Requests\r\n\r\n')
+      refuse(socket, '429 Too Many Requests')
       return
     }
     perAddress.set(from, (perAddress.get(from) || 0) + 1)
@@ -222,19 +234,23 @@ function attachSockets(
       /** Whether this socket is still the client's: another may resume it. */
       const mine = () => client.send === sendFn
 
-      /** Who this socket is now, checked again after a while. */
+      /**
+       * Who this socket is now, checked again after a while. A repeat of the
+       * token does not put that off, or it would never be checked again.
+       */
       const settle = (token, account) => {
-        checked = account ? { token, account } : { token: '', account: null }
         tokens.set(client, { user: account, token })
         hub.identify(client, account)
+        if (account && account === checked.account) return
+        checked = account ? { token, account } : { token: '', account: null }
         clearTimeout(recheck)
         if (account && recheckMs) recheck = again(token)
       }
       const again = (token) => {
-        const at = turn
+        const held = checked
         const timer = setTimeout(async () => {
           const account = await ask(token)
-          if (at !== turn || !mine()) return
+          if (held !== checked || !mine()) return
           const same =
             JSON.stringify(account) === JSON.stringify(checked.account)
           if (same) recheck = again(token)
@@ -256,29 +272,30 @@ function attachSockets(
         })
       }
 
-      const payloadOf = (raw) => {
+      /** A message's type and payload, or nothing for what is no message. */
+      const parse = (raw) => {
         try {
-          return JSON.parse(raw).payload || {}
+          const { type, payload } = JSON.parse(raw)
+          return { type, payload: payload || {} }
         } catch (e) {
           return {}
         }
       }
-
-      const isAuth = (raw) => raw.startsWith('{"type":"auth"')
 
       const take = (raw) => {
         if (!mine()) return ws.terminate()
         if (waiting) return waiting.push(raw)
         const first = opening
         opening = false
+        const { type, payload } = parse(raw)
         // The two messages the hub does not take. A sign-in to check:
-        if (isAuth(raw)) {
-          const { token = null } = payloadOf(raw)
+        if (type === 'auth') {
+          const { token = null } = payload
           return check(token, (account) => settle(token, account))
         }
         // And, first of all, whom to go on as: one try for each socket.
-        if (first && raw.startsWith('{"type":"resume"')) {
-          const { resume, token = '' } = payloadOf(raw)
+        if (first && type === 'resume') {
+          const { resume, token = '' } = payload
           waiting = []
           return check(token, (user) => {
             const queued = waiting
@@ -298,7 +315,7 @@ function attachSockets(
           // A socket that keeps flooding is closed: policy violation.
           if (++dropped > 50) return ws.close(1008, 'Too many messages')
           // But a sign-out always counts, or the socket stays signed in.
-          if (!isAuth(raw)) return
+          if (parse(raw).type !== 'auth') return
         }
         take(raw)
       })

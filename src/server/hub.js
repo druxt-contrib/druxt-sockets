@@ -271,11 +271,17 @@ function createHub({
         }
       )
 
+  /** Refuses another channel to a client in as many as any page needs. */
+  const isFull = (client, channel) => {
+    if (client.channels.has(channel) || client.channels.size < MAX_CHANNELS)
+      return false
+    send(client, 'error', channel, { message: 'Too many channels.' })
+    return true
+  }
+
   /** A join: `payload` is what the client sent with it. */
   const join = (client, channel, payload = {}) => {
-    // A client in more channels than any page needs is refused another.
-    if (!client.channels.has(channel) && client.channels.size >= MAX_CHANNELS)
-      return send(client, 'error', channel, { message: 'Too many channels.' })
+    if (isFull(client, channel)) return
     const handler = handlerOf(channel)
     // No `authorize`, and anyone may. Already in: a rejoin changes the activity.
     if (!handler || !handler.authorize || client.channels.has(channel))
@@ -287,8 +293,9 @@ function createHub({
     return authorized(handler, client, channel, payload).then((ok) => {
       client.joining.delete(channel)
       // Admitted, and still here as who was asked about: a client gone or
-      // signed out meanwhile is no member.
-      if (ok && clients.get(id) === client) admit(client, channel, payload)
+      // signed out meanwhile is no member. Others may have been let in too.
+      if (ok && clients.get(id) === client && !isFull(client, channel))
+        admit(client, channel, payload)
       // Each as if it came now: a join among them holds the rest again.
       if (clients.get(client.id) === client)
         held.forEach((message) => take(client, message))
@@ -442,6 +449,8 @@ function createHub({
       purgedAll = at
       const payload = { tags, resources: [], at }
       for (const client of clients.values()) {
+        // One that is away has not heard: it asks once it is back.
+        if (!client.send) continue
         client.heardAll = at
         send(client, 'content:changed', undefined, payload)
       }
@@ -454,6 +463,7 @@ function createHub({
     for (const client of clients.values()) {
       for (const [key, time] of client.heard)
         if (at - time > PURGED_MS) client.heard.delete(key)
+      if (!client.send) continue
       const own = [...client.reads.values()].filter(
         ({ tag, type }) => named.has(tag) || types.has(type)
       )
@@ -473,10 +483,13 @@ function createHub({
     const { reads } = client
     const since = now() - LATE_MS
     const check = async ([type, id]) => {
+      const key = `${type},${id}`
       const tag = await readTag({ type, id }, client)
-      // Refused, or the client is someone else by now.
-      if (!tag || client.reads !== reads) return
-      const read = { key: `${type},${id}`, type, id, tag }
+      // The client is someone else by now.
+      if (client.reads !== reads) return
+      // Refused, whatever an earlier check said.
+      if (!tag) return reads.delete(key)
+      const read = { key, type, id, tag }
       const at = Math.max(
         purges.get(tag) || 0,
         purges.get(type) || 0,

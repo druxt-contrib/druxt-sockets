@@ -2,6 +2,7 @@
  * @jest-environment node
  */
 const { createHub } = require('../src/server/hub')
+const { createLive } = require('../src/server/live')
 const {
   createRooms,
   roomCode,
@@ -64,6 +65,42 @@ describe('createRooms', () => {
     const hub = createHub({ handlers: { room: rooms.handler(hooks) } })
     return { rooms, hub, log }
   }
+
+  test('leaving hooks run for the members of a room that ends', async () => {
+    const live = createLive()
+    const left = []
+    const { rooms, hub } = setup(
+      { secrets: false, emptyMs: 1000 },
+      live.handler({
+        join: (hub, channel) =>
+          live.follow(channel, { tags: ['x'], read: () => null }),
+        leave: (hub, channel, client, room) => left.push(room.code),
+      })
+    )
+    const { code } = rooms.open()
+    const channel = `room:${code}`
+    await say(hub, hub.connect(socket()), 'join', channel)
+    expect(live.following(channel)).toBe(true)
+    expect(rooms.end(code)).toBe(true)
+    expect(left).toEqual([code])
+    expect(live.following(channel)).toBe(false)
+    expect(rooms.has(code)).toBe(false)
+    // No timer is left to end the next room with this code.
+    expect(jest.getTimerCount()).toBe(0)
+  })
+
+  test('one let in as the room ends is not left in its channel', async () => {
+    const { rooms, hub } = setup({ secrets: false })
+    const { code } = rooms.open()
+    const guest = socket()
+    const joining = say(hub, hub.connect(guest), 'join', `room:${code}`)
+    // After the handler has let them in, and before they are a member.
+    await Promise.resolve()
+    rooms.end(code)
+    await joining
+    expect(hub.members(`room:${code}`)).toHaveLength(0)
+    expect(guest.last('ended').payload).toEqual({ code })
+  })
 
   test('a room is created on new, joined by code and secret, and ends when empty', async () => {
     const seen = []
@@ -148,7 +185,7 @@ describe('createRooms', () => {
     expect(a.last('error').payload.message).toBe('Join the channel first.')
 
     // Without a create hook a room holds no data; one that ends between
-    // the join's authorize and its admit is joined, but is no room.
+    // the join's authorize and its admit is not joined.
     await say(hub, ca, 'join', 'room:new')
     await say(hub, ca, 'create', 'room:new')
     const { code } = a.last('created').payload
@@ -159,8 +196,7 @@ describe('createRooms', () => {
     await joining
     expect(rooms.has(code)).toBe(false)
     await say(hub, ca, 'wave', `room:${code}`)
-    expect(a.last('error').payload.message).toBe('This room has ended.')
-    await say(hub, ca, 'leave', `room:${code}`)
+    expect(a.last('error').payload.message).toBe('Join the channel first.')
 
     // One who was never in a room does not decide how long it waits.
     const waiting = rooms.open()

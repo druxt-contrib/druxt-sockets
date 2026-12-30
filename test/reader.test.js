@@ -116,6 +116,54 @@ test('asks eight at a time, and gives up on one that hangs', async () => {
   await expect(all[1]).resolves.toBe(null)
 })
 
+test('what waits too long, or behind too many, is refused and not kept', async () => {
+  let time = 0
+  const requests = []
+  const request = (url, options, callback) => {
+    const req = new (require('events'))()
+    req.end = () => {}
+    req.answer = (status, body) => {
+      const res = new (require('events'))()
+      res.statusCode = status
+      callback(res)
+      res.emit('data', body)
+      res.emit('end')
+    }
+    requests.push(req)
+    return req
+  }
+  const readTag = createReader({
+    drupalUrl: 'http://d.test',
+    request,
+    now: () => time,
+    waiting: 2,
+  })
+  const ask = (n) => readTag({ type: 'node--topic', id: String(n) })
+  const settled = () => new Promise(setImmediate)
+  const first = Array.from({ length: 8 }, (_, i) => ask(i))
+  requests.shift().answer(404, '')
+  await settled()
+  expect(requests).toHaveLength(8)
+  const held = [ask(8), ask(9)]
+  await settled()
+  // Two wait already, so a third is told no at once.
+  await expect(ask(10)).resolves.toBe(null)
+  expect(requests).toHaveLength(8)
+
+  time = 30001
+  const node = doc({ drupal_internal__nid: 23 })
+  requests[0].answer(200, node)
+  await expect(first[0]).resolves.toBe('node:23')
+  // Both have waited too long, and Drupal is not asked for them.
+  await expect(Promise.all(held)).resolves.toEqual([null, null])
+  expect(requests).toHaveLength(8)
+  // No answer is kept for a visitor from a question nobody asked.
+  const again = ask(10)
+  await settled()
+  requests[8].answer(200, node)
+  await expect(again).resolves.toBe('node:23')
+})
+
 test('picks the transport by scheme', () => {
   const req = { on: () => {}, end: () => {} }
   const spy = jest.spyOn(https, 'request').mockReturnValue(req)

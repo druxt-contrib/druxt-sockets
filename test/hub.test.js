@@ -703,6 +703,34 @@ test('a client is told once for each check, so lost access is noticed', async ()
   assert.deepStrictEqual(reader.heard(), [])
 })
 
+test('a refused check ends what an earlier one allowed', async () => {
+  let open = true
+  const { visit, purge } = purging({ may: () => open })
+  const reader = visit()
+  await reader.show(23)
+  open = false
+  await reader.show(23)
+  purge('node:23')
+  assert.deepStrictEqual(reader.heard(), [])
+})
+
+test('a purge while a client is away is told once it is back', async () => {
+  const { hub, visit, purge, pass } = purging()
+  for (const tags of [['node:23'], []]) {
+    // Long enough for the page not to hear of the purge before.
+    pass(20000)
+    const page = visit()
+    await page.show(23)
+    hub.disconnect(page.client)
+    purge(...tags)
+    const back = socket()
+    hub.connect(back, { resume: page.client.resume })
+    await page.show(23)
+    const change = back.last('content:changed')
+    assert.deepStrictEqual(change && change.payload.tags, ['node:23'])
+  }
+})
+
 test('another reader on the socket does not get what the last one had', async () => {
   const { hub, visit, purge } = purging({ may: (n, { signedIn }) => signedIn })
   const page = visit(ed)
@@ -910,6 +938,18 @@ test('a client may be in only so many channels', () => {
   // Joining one it is already in, with a new activity, is still fine.
   join(hub, client, 'page:/0', { activity: 'editing' })
   assert.strictEqual(client.channels.size, MAX_CHANNELS)
+})
+
+test('joins that wait for an answer count towards the limit too', async () => {
+  const hub = createHub({ handlers: { room: { authorize: () => true } } })
+  const a = socket()
+  const client = hub.connect(a)
+  const joins = Array.from({ length: MAX_CHANNELS + 1 }, (_, i) =>
+    hub.receive(client, JSON.stringify({ type: 'join', channel: `room:${i}` }))
+  )
+  await Promise.all(joins)
+  assert.strictEqual(client.channels.size, MAX_CHANNELS)
+  assert.strictEqual(a.last('error').payload.message, 'Too many channels.')
 })
 
 test('a retaining kind replays its latest state to whoever joins', () => {

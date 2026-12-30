@@ -143,6 +143,36 @@ test('reads of one channel do not overlap, and a failed one is logged', async ()
   expect(live.unfollow('stock:9')).toBe(false)
 })
 
+test('a payload that cannot be sent is logged, and the next one goes', async () => {
+  const log = []
+  const live = createLive({ log: (m) => log.push(m) })
+  const sent = []
+  const hub = {
+    broadcast: (channel, type, payload) => sent.push(JSON.stringify(payload)),
+  }
+  const circular = {}
+  circular.self = circular
+  const payloads = [circular, { n: 2 }]
+  live.follow('stock:1', { tags: ['stock'], read: () => payloads.shift() })
+  await live.onTags(hub, ['stock'])
+  await live.onTags(hub, ['stock'])
+  expect(sent).toEqual(['{"n":2}'])
+  expect(log).toEqual([expect.stringMatching(/^live stock:1 not sent: /)])
+})
+
+test("a site's hook that throws does not stop the reads", async () => {
+  const live = createLive()
+  const read = jest.fn()
+  live.follow('stock:1', { tags: ['stock'], read })
+  const { onTags } = live.handler({
+    onTags: () => {
+      throw new Error('theirs')
+    },
+  })
+  await expect(onTags({}, ['stock'])).rejects.toThrow('theirs')
+  expect(read).toHaveBeenCalledTimes(1)
+})
+
 test("the handler wrapper keeps a handler's own hooks", async () => {
   const live = createLive()
   const seen = []

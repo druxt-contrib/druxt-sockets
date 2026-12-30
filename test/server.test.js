@@ -115,6 +115,72 @@ describe('attachSockets', () => {
     return { client, socket: await taken }
   }
 
+  test('a refused upgrade is closed, though the client keeps its side open', async () => {
+    const site = await start({ origins: ['https://a.test'], maxPerAddress: 0 })
+    const refused = async (origin) => {
+      const taken = new Promise((resolve) =>
+        site.server.once('upgrade', (req, socket) => resolve(socket))
+      )
+      const client = net.connect({
+        port: site.port,
+        host: '127.0.0.1',
+        allowHalfOpen: true,
+      })
+      let answer = ''
+      client.on('data', (data) => (answer += data))
+      client.on('error', () => {})
+      client.write(
+        `GET /_sockets HTTP/1.1\r\nHost: localhost\r\nOrigin: ${origin}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n`
+      )
+      const socket = await taken
+      await new Promise((resolve) => client.on('end', resolve))
+      while (!socket.destroyed) await new Promise(setImmediate)
+      client.destroy()
+      return answer
+    }
+    expect(await refused('https://b.test')).toMatch(/^HTTP\/1.1 403 /)
+    expect(await refused('https://a.test')).toMatch(/^HTTP\/1.1 429 /)
+    await site.stop()
+  })
+
+  test('a refused upgrade that cannot be answered is closed all the same', async () => {
+    const { server, stop } = await start({ maxPerAddress: 0 })
+    jest.useFakeTimers()
+    const socket = new EventEmitter()
+    socket.end = jest.fn()
+    socket.destroy = jest.fn()
+    server.emit('upgrade', { url: '/_sockets', headers: {}, socket }, socket)
+    expect(socket.end).toHaveBeenCalled()
+    expect(socket.destroy).not.toHaveBeenCalled()
+    jest.advanceTimersByTime(5000)
+    jest.useRealTimers()
+    expect(socket.destroy).toHaveBeenCalled()
+    await stop()
+  })
+
+  test('a repeated token does not put off the next check of it', async () => {
+    let known = true
+    const { open, stop } = await start({
+      whoIs: async () => (known ? { sub: '1' } : null),
+      recheckMs: 100,
+    })
+    const ws = await open()
+    const auth = JSON.stringify({ type: 'auth', payload: { token: 'mine' } })
+    ws.send(auth)
+    await ws.next('identity')
+    known = false
+    const repeat = setInterval(() => ws.send(auth), 30)
+    const signedOut = () =>
+      ws.got.some((m) => m.type === 'identity' && !m.payload.signedIn)
+    for (let i = 0; i < 100 && !signedOut(); i++)
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    clearInterval(repeat)
+    const ended = signedOut()
+    ws.close()
+    await stop()
+    expect(ended).toBe(true)
+  })
+
   /** What the server answers an ordinary request with. */
   const status = ({ port }) =>
     new Promise((resolve, reject) =>
@@ -212,7 +278,7 @@ describe('attachSockets', () => {
     expect((await next).payload).toMatchObject({ name: 'Named' })
 
     next = identity()
-    ws.send('{"type":"auth" broken')
+    ws.send('{ "payload": {}, "type": "auth" }')
     expect((await next).payload.signedIn).toBe(false)
     expect(who).toHaveBeenLastCalledWith('http://d.test', null)
     ws.close()
@@ -404,10 +470,10 @@ describe('attachSockets', () => {
   })
 
   test('a socket that answers pings stays open', async () => {
-    const { open, stop } = await start({ heartbeatMs: 20 })
+    const { open, stop } = await start({ heartbeatMs: 100 })
     const ws = await open()
     await ws.next('hello')
-    await new Promise((resolve) => setTimeout(resolve, 90))
+    await new Promise((resolve) => setTimeout(resolve, 350))
     expect(ws.readyState).toBe(WebSocket.OPEN)
     ws.close()
     await stop()
@@ -609,8 +675,11 @@ describe('attachSockets', () => {
       ws.send('{"type":"ping"}')
       await heard(ws, 'pong')
       const late = await open()
-      late.send('{"type":"resume" broken')
+      late.send('{ "payload": { "resume": "a guess" }, "type": "resume" }')
       expect((await heard(late, 'hello', 2)).channels).toEqual([])
+      const garbled = await open()
+      garbled.send('{"type":"resume" broken')
+      await heard(garbled, 'error')
       await stop()
     })
 

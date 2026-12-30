@@ -57,6 +57,7 @@ function createLive({ log = () => {} } = {}) {
         },
         (e) => log(`live ${channel} not read: ${(e && e.message) || e}`)
       )
+      .catch((e) => log(`live ${channel} not sent: ${(e && e.message) || e}`))
       .then(() => {
         entry.reading = null
         if (!entry.again) return
@@ -79,12 +80,16 @@ function createLive({ log = () => {} } = {}) {
   const handler = ({ leave, ...rest } = {}) => ({
     ...rest,
     onTags(hub, tags) {
-      const own = rest.onTags && rest.onTags(hub, tags)
+      // A throw rejects like a rejection does, and the reads still start.
+      const own = new Promise((resolve) =>
+        resolve(rest.onTags && rest.onTags(hub, tags))
+      )
       return Promise.all([own, onTags(hub, tags)])
     },
-    leave(hub, channel, client) {
+    // With whatever else the hook is given, such as a room.
+    leave(hub, channel, ...rest) {
       if (!hub.members(channel).length) unfollow(channel)
-      if (leave) return leave(hub, channel, client)
+      if (leave) return leave(hub, channel, ...rest)
     },
   })
 

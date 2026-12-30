@@ -27,7 +27,9 @@ const failure = async (res) => {
  * answers 401: a database put back from a snapshot has forgotten it.
  *
  * @param {object} options
- * @param {string} options.drupalUrl Drupal's origin.
+ * @param {string} options.drupalUrl Drupal's origin. The secret and the token go
+ *   there as they are, so use `https:` for a Drupal that is not on this host or
+ *   a network you trust.
  * @param {string} options.clientId The consumer's client id.
  * @param {string} options.clientSecret Its secret.
  * @param {string} [options.scope] The scope to ask for, `hub` by default.
