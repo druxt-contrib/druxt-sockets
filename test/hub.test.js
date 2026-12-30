@@ -727,8 +727,40 @@ test('a purge while a client is away is told once it is back', async () => {
     hub.connect(back, { resume: page.client.resume })
     await page.show(23)
     const change = back.last('content:changed')
-    assert.deepStrictEqual(change && change.payload.tags, ['node:23'])
+    assert.deepStrictEqual(change && change.payload.tags, tags)
   }
+})
+
+test('one who was away hears of all of it, once, and nobody else does', async () => {
+  const { hub, visit, purge, pass } = purging()
+  const away = async (...tags) => {
+    const page = visit()
+    await page.show(23)
+    hub.disconnect(page.client)
+    pass(5000)
+    purge(...tags)
+    pass(50000)
+    const back = socket()
+    hub.connect(back, { resume: page.client.resume })
+    await page.show(23)
+    await page.show(23)
+    const heard = back.got
+      .filter(({ type }) => type === 'content:changed')
+      .map(({ payload }) => payload.tags)
+    pass(100000)
+    return heard
+  }
+  assert.deepStrictEqual(await away('node:23'), [['node:23']])
+  assert.deepStrictEqual(await away('node_list'), [['_list']])
+  assert.deepStrictEqual(await away(), [[]])
+  assert.deepStrictEqual(await away('node:9'), [])
+
+  // A page that opens now has what Drupal says now.
+  purge('node:23')
+  pass(25000)
+  const fresh = visit()
+  await fresh.show(23)
+  assert.deepStrictEqual(fresh.heard(), [])
 })
 
 test('a purge during a check that ends while a client is away is told too', async () => {
@@ -1021,6 +1053,28 @@ test('a retaining kind replays its latest state to whoever joins', () => {
     again.got.filter((m) => m.channel === 'display:a').map((m) => m.type),
     ['welcome']
   )
+})
+
+test('what cannot be sent does not take the place of the latest state', () => {
+  const hub = createHub({ handlers: { live: { retain: true } } })
+  const join = () => {
+    const send = socket()
+    hub.receive(
+      hub.connect(send),
+      JSON.stringify({ type: 'join', channel: 'live:a' })
+    )
+    return send
+  }
+  join()
+  const state = { n: 1 }
+  hub.broadcast('live:a', 'state', state)
+  const loop = {}
+  loop.self = loop
+  assert.throws(() => hub.broadcast('live:a', 'state', loop))
+  assert.deepStrictEqual(join().last('state').payload, { n: 1 })
+  // It is what was sent, not what has become of it.
+  state.n = 3
+  assert.deepStrictEqual(join().last('state').payload, { n: 1 })
 })
 
 test('an account in two tabs is one person, and itself to each of them', () => {

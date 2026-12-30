@@ -23,6 +23,9 @@ const DEFAULT_PATH = '/_sockets'
 /** How long a refused socket has to take its answer. */
 const REFUSE_MS = 5000
 
+/** The path of each upgrade listener here, as a server may have several. */
+const paths = new WeakMap()
+
 /** The sockets attached last, for the purge endpoint under `nuxt dev`. */
 let current = null
 
@@ -182,7 +185,11 @@ function attachSockets(
     const url = urlOf(req)
     if (!url || url.pathname !== path) {
       // Another listener's, if there is one. Node closes it for nobody else.
-      if (server.listenerCount('upgrade') === 1) socket.destroy()
+      const { pathname } = url || {}
+      const unowned = server
+        .listeners('upgrade')
+        .every((fn) => paths.has(fn) && paths.get(fn) !== pathname)
+      if (unowned) socket.destroy()
       return
     }
     if (!allowOrigin(req)) {
@@ -241,7 +248,7 @@ function attachSockets(
       const settle = (token, account) => {
         tokens.set(client, { user: account, token })
         hub.identify(client, account)
-        if (account && account === checked.account) return
+        if (token === checked.token && account === checked.account) return
         checked = account ? { token, account } : { token: '', account: null }
         clearTimeout(recheck)
         if (account && recheckMs) recheck = again(token)
@@ -327,6 +334,7 @@ function attachSockets(
       ws.on('error', () => {})
     })
   }
+  paths.set(onUpgrade, path)
   server.on('upgrade', onUpgrade)
 
   // A socket that stops answering pings is closed, so its presence goes.
@@ -411,7 +419,9 @@ function purgeHandler(sockets, { secret, ignore } = {}) {
         target.contentChanged([])
         return reply(204)
       }
-      const tags = readTags(body).filter((tag) => !(ignore && ignore.test(tag)))
+      const tags = readTags(body).filter(
+        (tag) => !(ignore && tag.search(ignore) >= 0)
+      )
       if (tags.length) target.contentChanged(tags)
       reply(204)
     })

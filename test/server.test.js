@@ -181,6 +181,31 @@ describe('attachSockets', () => {
     expect(ended).toBe(true)
   })
 
+  test('a new token with the same account is the one checked next', async () => {
+    const account = { sub: '1' }
+    let revoked = null
+    const whoIs = jest.fn(async (url, token) =>
+      token === revoked ? null : account
+    )
+    const { open, stop } = await start({ whoIs, recheckMs: 60 })
+    const ws = await open()
+    const auth = (token) =>
+      ws.send(JSON.stringify({ type: 'auth', payload: { token } }))
+    auth('old')
+    await ws.next('identity')
+    auth('new')
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    revoked = 'old'
+    whoIs.mockClear()
+    await new Promise((resolve) => setTimeout(resolve, 150))
+    const asked = new Set(whoIs.mock.calls.map(([, token]) => token))
+    const last = ws.got.filter(({ type }) => type === 'identity').pop()
+    ws.close()
+    await stop()
+    expect([...asked]).toEqual(['new'])
+    expect(last.payload.signedIn).toBe(true)
+  })
+
   /** What the server answers an ordinary request with. */
   const status = ({ port }) =>
     new Promise((resolve, reject) =>
@@ -953,6 +978,19 @@ describe('what the example sites met', () => {
     )
     return { socket, closed }
   }
+
+  test('two on one server close what is for neither, and share the rest', async () => {
+    const { server, open, stop, port } = await start({ path: '/_a' })
+    attachSockets(server, { path: '/_b' })
+    for (const path of ['/_a', '/_b']) {
+      const ws = await open(path)
+      await ws.next('hello')
+      ws.close()
+    }
+    const { closed } = await upgrade(port, '/_c')
+    await closed
+    await stop()
+  })
 
   test('an upgrade on another path is closed, unless someone else has it', async () => {
     const { server, stop, port } = await start()

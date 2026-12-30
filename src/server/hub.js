@@ -26,9 +26,11 @@ const MAX_SHOWS = 50
 /** Messages held while a channel's join is checked. */
 const MAX_HELD = 20
 
-/** How long a purge is remembered, for a page that says a little late what it shows. */
-const PURGED_MS = 60 * 1000
+/** How late a page may say what it shows, and still hear of a purge before it. */
 const LATE_MS = 10 * 1000
+
+/** How long a purge is remembered: for one who was away, and says it late. */
+const PURGED_MS = RESUME_MS + LATE_MS
 
 /** A resource type, `node--article`, and a UUID. */
 const RESOURCE = /^\w{1,64}--\w{1,64}$/
@@ -137,7 +139,7 @@ function createHub({
   const clients = new Map()
   /** Channel name to the ids in it. */
   const channels = new Map()
-  /** Channel name to the latest payload of each retained type. */
+  /** Channel name to the latest message of each retained type, as sent. */
   const retained = new Map()
   /** Purged tag, or resource type it maps to, to when. */
   const purges = new Map()
@@ -179,12 +181,14 @@ function createHub({
 
   /** To everyone in a channel, but `except`: the sender, in a handler. */
   const broadcast = (channel, type, payload, except) => {
+    // First, as a payload that cannot be sent throws here.
+    const message = JSON.stringify({ type, channel, payload })
     if (channels.has(channel) && retains(channel, type)) {
       if (!retained.has(channel)) retained.set(channel, new Map())
-      retained.get(channel).set(type, payload)
+      retained.get(channel).set(type, message)
     }
     for (const client of members(channel)) {
-      if (client !== except) send(client, type, channel, payload)
+      if (client !== except && client.send) client.send(message)
     }
   }
 
@@ -310,8 +314,8 @@ function createHub({
     client.activity[channel] =
       typeof activity === 'string' && ACTIVITY.test(activity) ? activity : ''
     call('join', channel, client, payload)
-    for (const [type, last] of retained.get(channel) || [])
-      send(client, type, channel, last)
+    for (const message of (retained.get(channel) || new Map()).values())
+      if (client.send) client.send(message)
     announce(channel)
   }
 
@@ -375,8 +379,12 @@ function createHub({
     let client = [...clients.values()].find(
       (c) => resume && c.resume === resume && continues(c, user)
     )
+    const resumed = !!client
     if (client) {
       clearTimeout(client.expiry)
+      // Its old socket may be open still, and then it was never away.
+      if (client.send) client.left = now()
+      client.back = now()
       client.send = sendFn
       client.resume = token()
     } else {
@@ -392,6 +400,8 @@ function createHub({
         joining: new Map(),
         heard: new Map(),
         heardAll: 0,
+        left: 0,
+        back: -Infinity,
         asks: { from: now(), count: 0 },
       }
       client.name = name(null, client)
@@ -401,6 +411,7 @@ function createHub({
     // Checked for this reader, on this socket. The page says again.
     client.reads = new Map()
     hello(client)
+    if (resumed) missed(client)
     for (const channel of client.channels) {
       call('resume', channel, client)
       announce(channel)
@@ -416,14 +427,33 @@ function createHub({
   const disconnect = (client, sendFn) => {
     if (sendFn && client.send !== sendFn) return
     client.send = null
+    client.left = now()
     for (const channel of client.channels) announce(channel)
     client.expiry = setTimeout(() => end(client), RESUME_MS)
     if (client.expiry.unref) client.expiry.unref()
   }
 
+  /** Purged while a client was away: everything, or a listing. */
+  const missed = (client) => {
+    if (purgedAll >= client.left) return tellAll(client, purgedAll)
+    const at = Math.max(
+      0,
+      ...[...purges].filter(([tag]) => LISTS.test(tag)).map(([, time]) => time)
+    )
+    if (at >= client.left) tell(client, [], [LIST], at)
+  }
+
+  /** Tells a client that everything changed. */
+  const tellAll = (client, at) => {
+    // One that is away has not heard: it asks once it is back.
+    if (!client.send) return
+    client.heardAll = at
+    send(client, 'content:changed', undefined, { tags: [], resources: [], at })
+  }
+
   /** Tells a client that these changed, once for each time it was checked. */
   const tell = (client, own, lists, at) => {
-    // One that is away has not heard: it asks once it is back.
+    // Nor has one that is away heard this.
     if (!client.send) return
     for (const { key } of own) {
       client.reads.delete(key)
@@ -449,13 +479,7 @@ function createHub({
     if (readTag.purged) readTag.purged(tags)
     if (!tags.length) {
       purgedAll = at
-      const payload = { tags, resources: [], at }
-      for (const client of clients.values()) {
-        // Nor has one that is away heard this.
-        if (!client.send) continue
-        client.heardAll = at
-        send(client, 'content:changed', undefined, payload)
-      }
+      for (const client of clients.values()) tellAll(client, at)
       return
     }
     const named = new Set(tags)
@@ -482,7 +506,9 @@ function createHub({
   /** What a client says it shows, as `[type, uuid]`: each is checked. */
   const shows = (client, { resources }) => {
     const { reads } = client
-    const since = now() - LATE_MS
+    const late = now() - LATE_MS
+    // One who has just come back hears of all that was purged meanwhile.
+    const since = client.back >= late ? Math.min(client.left, late) : late
     const check = async ([type, id]) => {
       const key = `${type},${id}`
       const tag = await readTag({ type, id }, client)

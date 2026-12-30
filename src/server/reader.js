@@ -115,7 +115,7 @@ function createReader({
 
   const queued = (path, token) =>
     new Promise((resolve) => {
-      if (queue.length >= waiting) return resolve(BUSY)
+      if (asking >= AT_ONCE && queue.length >= waiting) return resolve(BUSY)
       queue.push({ path, token, resolve, at: now() })
       next()
     })

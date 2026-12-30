@@ -164,6 +164,28 @@ test('what waits too long, or behind too many, is refused and not kept', async (
   await expect(again).resolves.toBe('node:23')
 })
 
+test('with nothing let to wait, what need not wait is asked', async () => {
+  const request = (url, options, callback) => {
+    const req = new (require('events'))()
+    req.end = () => {
+      const res = new (require('events'))()
+      res.statusCode = 200
+      callback(res)
+      res.emit('data', doc({ drupal_internal__nid: 23 }))
+      res.emit('end')
+    }
+    return req
+  }
+  const readTag = createReader({
+    drupalUrl: 'http://d.test',
+    request,
+    waiting: 0,
+  })
+  await expect(readTag({ type: 'node--topic', id: '1' })).resolves.toBe(
+    'node:23'
+  )
+})
+
 test('what waits too long is refused though Drupal answers nothing', async () => {
   jest.useFakeTimers()
   let time = 0

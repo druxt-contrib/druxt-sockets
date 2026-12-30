@@ -19,6 +19,10 @@ test('a matcher from a list, a pattern or a function, and nothing else', () => {
   expect(matcher(['node:1'])('node:1')).toBe(true)
   expect(matcher(['node:1'])('node:2')).toBe(false)
   expect(matcher(/^node:/)('node:2')).toBe(true)
+  for (const pattern of [/^node:/g, /^node:/y]) {
+    const matches = matcher(pattern)
+    expect(['node:2', 'node:2', 'node:2'].map(matches)).not.toContain(false)
+  }
   expect(matcher((t) => t.endsWith('_list'))('node_list')).toBe(true)
   expect(() => matcher('node:1')).toThrow(TypeError)
 })

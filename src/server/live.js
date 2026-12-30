@@ -7,7 +7,8 @@
 
 /** A tag matcher from a pattern: a RegExp, a list of tags, or a function. */
 const matcher = (tags) => {
-  if (tags instanceof RegExp) return (tag) => tags.test(tag)
+  // Not `test`, which goes on from its last match with a `g`.
+  if (tags instanceof RegExp) return (tag) => tag.search(tags) >= 0
   if (Array.isArray(tags)) return (tag) => tags.includes(tag)
   if (typeof tags === 'function') return tags
   throw new TypeError('follow needs tags: a RegExp, a list or a function')
