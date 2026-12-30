@@ -64,6 +64,7 @@ function createReader({
   const shared = new Map()
   const queue = []
   let asking = 0
+  let expiry
 
   const get = (path, token) =>
     new Promise((resolve) => {
@@ -90,9 +91,18 @@ function createReader({
       req.end()
     })
 
-  const next = () => {
-    while (queue.length && now() - queue[0].at > WAIT_FOR)
+  /** Refuses what has waited too long, now and when the next one has. */
+  const expire = () => {
+    clearTimeout(expiry)
+    while (queue.length && now() - queue[0].at >= WAIT_FOR)
       queue.shift().resolve(BUSY)
+    if (!queue.length) return
+    expiry = setTimeout(expire, WAIT_FOR - (now() - queue[0].at))
+    if (expiry.unref) expiry.unref()
+  }
+
+  const next = () => {
+    expire()
     if (asking >= AT_ONCE || !queue.length) return
     asking++
     const { path, token, resolve } = queue.shift()

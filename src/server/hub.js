@@ -423,6 +423,8 @@ function createHub({
 
   /** Tells a client that these changed, once for each time it was checked. */
   const tell = (client, own, lists, at) => {
+    // One that is away has not heard: it asks once it is back.
+    if (!client.send) return
     for (const { key } of own) {
       client.reads.delete(key)
       client.heard.set(key, at)
@@ -449,7 +451,7 @@ function createHub({
       purgedAll = at
       const payload = { tags, resources: [], at }
       for (const client of clients.values()) {
-        // One that is away has not heard: it asks once it is back.
+        // Nor has one that is away heard this.
         if (!client.send) continue
         client.heardAll = at
         send(client, 'content:changed', undefined, payload)
@@ -463,7 +465,6 @@ function createHub({
     for (const client of clients.values()) {
       for (const [key, time] of client.heard)
         if (at - time > PURGED_MS) client.heard.delete(key)
-      if (!client.send) continue
       const own = [...client.reads.values()].filter(
         ({ tag, type }) => named.has(tag) || types.has(type)
       )

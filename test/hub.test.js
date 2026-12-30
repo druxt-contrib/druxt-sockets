@@ -731,6 +731,20 @@ test('a purge while a client is away is told once it is back', async () => {
   }
 })
 
+test('a purge during a check that ends while a client is away is told too', async () => {
+  const { hub, visit, purge } = purging()
+  const page = visit()
+  const checked = page.show(23)
+  hub.disconnect(page.client)
+  purge('node:23')
+  await checked
+  const back = socket()
+  hub.connect(back, { resume: page.client.resume })
+  await page.show(23)
+  const change = back.last('content:changed')
+  assert.deepStrictEqual(change && change.payload.tags, ['node:23'])
+})
+
 test('another reader on the socket does not get what the last one had', async () => {
   const { hub, visit, purge } = purging({ may: (n, { signedIn }) => signedIn })
   const page = visit(ed)

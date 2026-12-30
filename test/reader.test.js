@@ -164,6 +164,59 @@ test('what waits too long, or behind too many, is refused and not kept', async (
   await expect(again).resolves.toBe('node:23')
 })
 
+test('what waits too long is refused though Drupal answers nothing', async () => {
+  jest.useFakeTimers()
+  let time = 0
+  const request = jest.fn(() => {
+    const req = new (require('events'))()
+    req.end = () => {}
+    return req
+  })
+  const readTag = createReader({
+    drupalUrl: 'http://d.test',
+    // Drupal answers for JSON:API's index, and then nothing more.
+    request: (url, options, callback) => {
+      const req = request()
+      if (url.pathname !== '/jsonapi') return req
+      const res = new (require('events'))()
+      res.statusCode = 404
+      callback(res)
+      res.emit('end')
+      return req
+    },
+    now: () => time,
+  })
+  const settled = async () => {
+    for (let i = 0; i < 10; i++) await Promise.resolve()
+  }
+  const told = []
+  const ask = (n) =>
+    readTag({ type: 'node--topic', id: String(n) }).then((tag) =>
+      told.push([n, tag])
+    )
+  for (let n = 0; n < 9; n++) ask(n)
+  await settled()
+  const pass = async (ms) => {
+    time += ms
+    jest.advanceTimersByTime(ms)
+    await settled()
+  }
+  await pass(20000)
+  ask(9)
+  await settled()
+  await pass(9999)
+  expect(told).toEqual([])
+  await pass(1)
+  expect(told).toEqual([[8, null]])
+  // The one that came later has its own 30 seconds.
+  await pass(20000)
+  expect(told).toEqual([
+    [8, null],
+    [9, null],
+  ])
+  jest.useRealTimers()
+})
+
 test('picks the transport by scheme', () => {
   const req = { on: () => {}, end: () => {} }
   const spy = jest.spyOn(https, 'request').mockReturnValue(req)
