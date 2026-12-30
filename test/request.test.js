@@ -15,6 +15,9 @@ test('a path stays in the folder Drupal is in', () => {
   const at = (...args) => String(drupalPath(...args))
   expect(at('http://d.test', '/jsonapi')).toBe('http://d.test/jsonapi')
   expect(at('http://d.test/cms/', '/jsonapi')).toBe('http://d.test/cms/jsonapi')
+  expect(at('http://d.test/cms//', '/jsonapi')).toBe(
+    'http://d.test/cms/jsonapi'
+  )
   expect(at('http://d.test', 'http://d.test/x')).toBe('http://d.test/x')
 })
 

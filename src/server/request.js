@@ -6,10 +6,18 @@
 const http = require('http')
 const https = require('https')
 
+/** An address without the slashes at its end. */
+const withoutSlashes = (address) => {
+  const text = String(address)
+  let end = text.length
+  while (text[end - 1] === '/') end -= 1
+  return text.slice(0, end)
+}
+
 /** A path in Drupal, which may itself be in a folder of its host. */
 const drupalPath = (drupalUrl, path) =>
   path.startsWith('/')
-    ? new URL(`${String(drupalUrl).replace(/\/+$/, '')}${path}`)
+    ? new URL(`${withoutSlashes(drupalUrl)}${path}`)
     : new URL(path, drupalUrl)
 
 /** As much of `fetch` as this package uses, for Node 16, which has none. */

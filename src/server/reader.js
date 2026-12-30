@@ -52,7 +52,7 @@ function createReader({
   keep = KEEP,
   request,
 } = {}) {
-  const base = `/${endpoint.replace(/^\/+|\/+$/g, '')}`
+  const base = `/${endpoint.split('/').filter(Boolean).join('/')}`
   const shared = new Map()
   const queue = []
   let asking = 0
