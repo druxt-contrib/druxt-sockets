@@ -1,55 +1,13 @@
-# Druxt module template
+# @druxt-contrib/sockets
 
-[![npm](https://img.shields.io/npm/v/druxt-module-template)](https://www.npmjs.com/package/druxt-module-template)
-[![npm@dev](https://img.shields.io/npm/v/druxt-module-template/dev)](https://www.npmjs.com/package/druxt-module-template/v/dev)
-[![CI](https://github.com/druxt/module-template/actions/workflows/ci.yml/badge.svg?branch=0.x)](https://github.com/druxt/module-template/actions/workflows/ci.yml)
-[![codecov](https://codecov.io/gh/druxt/module-template/branch/0.x/graph/badge.svg)](https://codecov.io/gh/druxt/module-template)
-[![Known Vulnerabilities](https://snyk.io/test/github/druxt/module-template/badge.svg?targetFile=package.json)](https://snyk.io/test/github/druxt/module-template?targetFile=package.json)
+[![npm](https://img.shields.io/npm/v/@druxt-contrib/sockets)](https://www.npmjs.com/package/@druxt-contrib/sockets)
+[![npm@dev](https://img.shields.io/npm/v/@druxt-contrib/sockets/dev)](https://www.npmjs.com/package/@druxt-contrib/sockets/v/dev)
+[![CI](https://github.com/druxt-contrib/druxt-sockets/actions/workflows/ci.yml/badge.svg?branch=0.x)](https://github.com/druxt-contrib/druxt-sockets/actions/workflows/ci.yml)
+[![codecov](https://codecov.io/gh/druxt-contrib/druxt-sockets/branch/0.x/graph/badge.svg)](https://codecov.io/gh/druxt-contrib/druxt-sockets)
+[![Known Vulnerabilities](https://snyk.io/test/github/druxt-contrib/druxt-sockets/badge.svg?targetFile=package.json)](https://snyk.io/test/github/druxt-contrib/druxt-sockets?targetFile=package.json)
 [![Discord](https://img.shields.io/discord/753866667590680587?label=discord&logo=discord&logoColor=white)](https://discord.druxtjs.org)
 
-Starting point for a [Druxt](https://druxtjs.org) module, and the reference
-for how every Druxt module is set up.
-
-Start something new from it, or bring an existing module up
-to the same footing. They are different jobs and the second is the more common
-one.
-
-## Starting a new module
-
-1. Create a repository from this template.
-2. `npm install`. That installs dependencies and enables the git hooks.
-3. Rename things: `package.json`'s `name` and `repository`, the component in
-   `src/components/`, the `@TODO` in it, and the repository and package names
-   in the badge row at the top of this file. The changelog links each entry's
-   commit through `repository`.
-4. `npm test` and `npm run lint` should both pass before you change anything.
-5. Read [RELEASING.md](RELEASING.md) before the first release. Nothing publishes
-   until you finish the setup in it.
-
-## Bringing an existing module up
-
-Do not copy this repository over yours. Take the rows of
-[What you get](#what-you-get) one at a time, each in its own pull request, so
-every change stays small enough to review.
-
-A wholesale copy also brings this template's coverage floor and cspell
-dictionary, which describe this template rather than your module. Measure the
-floor from your own tests and build the dictionary from your own words.
-
-## What you get
-
-|              |                                                                                                    |
-| ------------ | -------------------------------------------------------------------------------------------------- |
-| Build        | siroc, producing ESM and SSR bundles                                                               |
-| Unit tests   | Jest, with an enforced coverage floor                                                              |
-| Visual tests | Playwright against the example application, three viewports, committed baselines                   |
-| Lint         | ESLint, Prettier, markdownlint, cspell, yamllint, knip                                             |
-| Secrets      | gitleaks, with a canary that proves the scanner still detects                                      |
-| Commits      | Conventional Commits, checked by a hook and over the merge-request range                           |
-| CI           | GitLab and GitHub Actions, running the same set                                                    |
-| Preview      | A manual job serving the example application through a Cloudflare tunnel and posting the URL       |
-| Releases     | Changesets, with `dev` snapshots, alphas and stable releases from CI: [RELEASING.md](RELEASING.md) |
-| Environment  | A devcontainer for VS Code, Codespaces and DevPod                                                  |
+Live updates for [Druxt](https://druxtjs.org) over a WebSocket.
 
 ## Commands
 

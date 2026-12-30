@@ -2,7 +2,7 @@ module.exports = {
   collectCoverage: true,
   collectCoverageFrom: ['src/**/*.{js,vue}'],
   coverageDirectory: './coverage/',
-  // A floor, not a target. These are the measured baseline of this template's
+  // A floor, not a target. These are the measured baseline of this module's
   // own tests, rounded down: raise them as coverage genuinely improves, and
   // never lower them to make a merge request pass. Collecting coverage without
   // a threshold is the shape this replaces, and it enforces nothing while

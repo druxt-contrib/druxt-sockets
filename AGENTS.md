@@ -1,7 +1,6 @@
 # Agent instructions
 
-Starting point for a Druxt module, and the reference for how every Druxt
-module is set up.
+Live updates for Druxt over a WebSocket.
 
 ## Rules
 
