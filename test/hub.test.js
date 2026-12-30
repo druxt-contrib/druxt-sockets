@@ -763,6 +763,106 @@ test('one who was away hears of all of it, once, and nobody else does', async ()
   assert.deepStrictEqual(fresh.heard(), [])
 })
 
+/** A page's life on a hub: it says it is there, shows 23, and drops. */
+const dropping = async (options) => {
+  const { hub, visit, purge, pass } = purging(options)
+  const page = visit()
+  await page.show(23)
+  const back = () => {
+    const send = socket()
+    hub.connect(send, { resume: page.client.resume })
+    return send
+  }
+  const told = (send) =>
+    send.got
+      .filter(({ type }) => type === 'content:changed')
+      .map(({ payload }) => payload.tags)
+  return { hub, page, purge, pass, back, told }
+}
+
+test('one whose old socket was dead hears what was sent to it', async () => {
+  for (const [tags, heard] of [
+    [['node:23'], ['node:23']],
+    [['node_list'], ['_list']],
+    [[], []],
+  ]) {
+    // The hub still has the old socket, or has just closed it for its silence.
+    for (const closed of [false, true]) {
+      const { hub, page, purge, pass, back, told } = await dropping()
+      pass(6000)
+      purge(...tags)
+      pass(25000)
+      if (closed) hub.disconnect(page.client)
+      const send = back()
+      await page.show(23)
+      await page.show(23)
+      assert.deepStrictEqual(told(send), [heard])
+    }
+  }
+})
+
+test('one who answered since is not told again', async () => {
+  const { hub, page, purge, pass, back, told } = await dropping()
+  pass(6000)
+  purge('node:23')
+  pass(1000)
+  hub.alive(page.client)
+  pass(1000)
+  const send = back()
+  await page.show(23)
+  assert.deepStrictEqual(told(send), [])
+})
+
+test('one who drops again before it says what it shows hears of all of it', async () => {
+  const { hub, page, purge, pass, back, told } = await dropping()
+  hub.disconnect(page.client)
+  pass(5000)
+  purge('node:23')
+  pass(15000)
+  back()
+  pass(1000)
+  hub.disconnect(page.client)
+  pass(4000)
+  const send = back()
+  await page.show(23)
+  assert.deepStrictEqual(told(send), [['node:23']])
+})
+
+test('one who drops as it is told hears of it once it is back', async () => {
+  for (const tags of [['node:23'], ['node_list'], []]) {
+    const { hub, page, purge, pass, back, told } = await dropping()
+    hub.disconnect(page.client)
+    pass(5000)
+    purge(...tags)
+    pass(15000)
+    const lost = back()
+    if (tags[0] === 'node:23') await page.show(23)
+    const said = told(lost)
+    assert.strictEqual(said.length, 1)
+    pass(1000)
+    hub.disconnect(page.client)
+    pass(4000)
+    const send = back()
+    await page.show(23)
+    assert.deepStrictEqual(told(send), said)
+  }
+})
+
+test('a purge is remembered for as long as a socket may be dead unseen', async () => {
+  const { hub, page, purge, pass, back, told } = await dropping({
+    silentMs: 90 * 1000,
+  })
+  pass(1000)
+  purge('node:23')
+  pass(89000)
+  hub.disconnect(page.client)
+  pass(59000)
+  purge('node:9')
+  const send = back()
+  await page.show(23)
+  assert.deepStrictEqual(told(send), [['node:23']])
+})
+
 test('a purge during a check that ends while a client is away is told too', async () => {
   const { hub, visit, purge } = purging()
   const page = visit()
@@ -822,7 +922,7 @@ test('a purge during the check, or just before it, is told after it', async () =
   await later.show(1)
   assert.deepStrictEqual(later.heard(), [])
   // In time the hub forgets.
-  pass(60000)
+  pass(130000)
   purge('node:9')
   assert.deepStrictEqual([...page.client.heard.keys()], [])
 })

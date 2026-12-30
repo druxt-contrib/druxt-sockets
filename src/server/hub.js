@@ -29,8 +29,8 @@ const MAX_HELD = 20
 /** How late a page may say what it shows, and still hear of a purge before it. */
 const LATE_MS = 10 * 1000
 
-/** How long a purge is remembered: for one who was away, and says it late. */
-const PURGED_MS = RESUME_MS + LATE_MS
+/** How long a socket may be dead before its server closes it. */
+const SILENT_MS = 60 * 1000
 
 /** A resource type, `node--article`, and a UUID. */
 const RESOURCE = /^\w{1,64}--\w{1,64}$/
@@ -123,6 +123,11 @@ function readMessage(raw) {
  * entity's change is told to anyone. `tags` maps a tag to the resource types
  * it changes: `{ 'shop:stock': ['node--product'] }`. It also stands for the
  * tags that start with it and a colon.
+ *
+ * What is sent to a socket that has died is lost, and nothing says so. The hub
+ * counts a client as there until it was last heard: by a message, or when the
+ * server calls `alive(client)`. `silentMs` is the longest a dead socket stays
+ * open.
  */
 function createHub({
   handlers = {},
@@ -134,7 +139,10 @@ function createHub({
   rolesClaim = 'roles',
   readTag = () => null,
   tags: mapped = {},
+  silentMs = SILENT_MS,
 } = {}) {
+  /** How long a purge is remembered: for one dead, then away, then late. */
+  const purgedMs = silentMs + RESUME_MS + LATE_MS
   /** Live and resumable clients, by id. */
   const clients = new Map()
   /** Channel name to the ids in it. */
@@ -382,9 +390,10 @@ function createHub({
     const resumed = !!client
     if (client) {
       clearTimeout(client.expiry)
-      // Its old socket may be open still, and then it was never away.
-      if (client.send) client.left = now()
+      // Its old socket is open still, or dead and not known to be.
+      if (client.send) away(client)
       client.back = now()
+      client.shown = false
       client.send = sendFn
       client.resume = token()
     } else {
@@ -399,15 +408,21 @@ function createHub({
         activity: {},
         joining: new Map(),
         heard: new Map(),
-        heardAll: 0,
+        heardAll: { at: 0, sent: 0 },
+        // When it was last heard, and since when it may have missed what was
+        // sent to it, and what it has not yet said it shows.
+        alive: 0,
         left: 0,
+        unsaid: Infinity,
         back: -Infinity,
+        shown: false,
         asks: { from: now(), count: 0 },
       }
       client.name = name(null, client)
       clients.set(client.id, client)
     }
     client.request = request
+    alive(client)
     // Checked for this reader, on this socket. The page says again.
     client.reads = new Map()
     hello(client)
@@ -427,10 +442,34 @@ function createHub({
   const disconnect = (client, sendFn) => {
     if (sendFn && client.send !== sendFn) return
     client.send = null
-    client.left = now()
+    away(client)
     for (const channel of client.channels) announce(channel)
     client.expiry = setTimeout(() => end(client), RESUME_MS)
     if (client.expiry.unref) client.expiry.unref()
+  }
+
+  /** A client is there: it has just said something, or answered a ping. */
+  const alive = (client) => {
+    client.alive = now()
+  }
+
+  /**
+   * A client's socket is gone, and was from when the client was last heard:
+   * what it was told since may not have reached it. One not heard since it
+   * came back has been away all along.
+   */
+  const away = (client) => {
+    client.left =
+      client.alive > client.back
+        ? client.alive
+        : Math.min(client.left, client.alive)
+    // It was still saying what it shows, so the earlier absence counts too.
+    const saying = !client.shown || client.back >= now() - LATE_MS
+    client.unsaid = Math.min(saying ? client.unsaid : Infinity, client.left)
+    for (const [key, { sent }] of client.heard)
+      if (sent >= client.left) client.heard.delete(key)
+    if (client.heardAll.sent >= client.left)
+      client.heardAll = { at: 0, sent: 0 }
   }
 
   /** Purged while a client was away: everything, or a listing. */
@@ -447,7 +486,7 @@ function createHub({
   const tellAll = (client, at) => {
     // One that is away has not heard: it asks once it is back.
     if (!client.send) return
-    client.heardAll = at
+    client.heardAll = { at, sent: now() }
     send(client, 'content:changed', undefined, { tags: [], resources: [], at })
   }
 
@@ -457,7 +496,7 @@ function createHub({
     if (!client.send) return
     for (const { key } of own) {
       client.reads.delete(key)
-      client.heard.set(key, at)
+      client.heard.set(key, { at, sent: now() })
     }
     const tags = own.map(({ tag }) => tag).filter((tag) => tag !== true)
     send(client, 'content:changed', undefined, {
@@ -475,7 +514,7 @@ function createHub({
   const contentChanged = ({ tags = [] } = {}) => {
     const at = now()
     for (const [tag, time] of purges)
-      if (at - time > PURGED_MS) purges.delete(tag)
+      if (at - time > purgedMs) purges.delete(tag)
     if (readTag.purged) readTag.purged(tags)
     if (!tags.length) {
       purgedAll = at
@@ -487,8 +526,8 @@ function createHub({
     for (const key of [...named, ...types]) purges.set(key, at)
     const lists = tags.some((tag) => LISTS.test(tag)) ? [LIST] : []
     for (const client of clients.values()) {
-      for (const [key, time] of client.heard)
-        if (at - time > PURGED_MS) client.heard.delete(key)
+      for (const [key, told] of client.heard)
+        if (at - told.at > purgedMs) client.heard.delete(key)
       const own = [...client.reads.values()].filter(
         ({ tag, type }) => named.has(tag) || types.has(type)
       )
@@ -508,7 +547,8 @@ function createHub({
     const { reads } = client
     const late = now() - LATE_MS
     // One who has just come back hears of all that was purged meanwhile.
-    const since = client.back >= late ? Math.min(client.left, late) : late
+    const since = client.back >= late ? Math.min(client.unsaid, late) : late
+    client.shown = true
     const check = async ([type, id]) => {
       const key = `${type},${id}`
       const tag = await readTag({ type, id }, client)
@@ -522,7 +562,8 @@ function createHub({
         purges.get(type) || 0,
         purgedAll
       )
-      const heard = Math.max(client.heard.get(read.key) || 0, client.heardAll)
+      const told = client.heard.get(read.key)
+      const heard = Math.max(told ? told.at : 0, client.heardAll.at)
       // Purged while this was checked, or just before: it has to know.
       if (at && at >= since && heard < at) tell(client, [read], [], at)
       else if (reads.size < MAX_READS) reads.set(read.key, read)
@@ -599,6 +640,7 @@ function createHub({
 
   /** One message from a client. */
   const receive = (client, raw) => {
+    alive(client)
     const message = readMessage(raw)
     if (!message)
       return send(client, 'error', undefined, {
@@ -647,6 +689,7 @@ function createHub({
     identify,
     presence,
     connect,
+    alive,
     disconnect,
     end,
     receive,

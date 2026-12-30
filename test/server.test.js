@@ -516,6 +516,37 @@ describe('attachSockets', () => {
     await stop()
   })
 
+  test('what a dead socket was sent is told again on the next', async () => {
+    const { sockets, open, stop } = await start({ heartbeatMs: 100 })
+    const resumed = async (ws, resume) => {
+      ws.send(JSON.stringify({ type: 'resume', payload: { resume } }))
+      await new Promise((resolve) => setTimeout(resolve, 60))
+      ws.close()
+      return ws.got.filter(({ type }) => type === 'content:changed').length
+    }
+    const dead = await open()
+    const { resume } = (await dead.next('hello')).payload
+    // The network is gone: it reads nothing, so it answers no ping.
+    dead._socket.pause()
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    sockets.contentChanged(['node_list'])
+    await new Promise((resolve) => setTimeout(resolve, 280))
+    expect(await resumed(await open(), resume)).toBe(1)
+
+    // One that closes as it should had all it was sent.
+    const page = await open()
+    const again = (await page.next('hello')).payload.resume
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    sockets.contentChanged(['node_list'])
+    await page.next('content:changed')
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    page.close()
+    await new Promise((resolve) => page.on('close', resolve))
+    expect(await resumed(await open(), again)).toBe(0)
+    dead.terminate()
+    await stop()
+  })
+
   test('an oversized message closes its socket', async () => {
     const { open, stop } = await start()
     const ws = await open()

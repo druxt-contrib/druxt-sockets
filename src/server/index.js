@@ -140,6 +140,8 @@ function attachSockets(
     rolesClaim,
     tags,
     readTag: readFor,
+    // Pinged once, unanswered, and closed at the ping after.
+    silentMs: heartbeatMs * 2,
   })
   /** Whether a socket may open from this origin: any, unless the site says. */
   const allowOrigin = (req) => {
@@ -227,6 +229,7 @@ function attachSockets(
       ws.isAlive = true
       ws.on('pong', () => {
         ws.isAlive = true
+        if (mine()) hub.alive(client)
       })
 
       /** The account Drupal has for a token. Any doubt is nobody. */
@@ -291,6 +294,7 @@ function attachSockets(
 
       const take = (raw) => {
         if (!mine()) return ws.terminate()
+        hub.alive(client)
         if (waiting) return waiting.push(raw)
         const first = opening
         opening = false
@@ -326,9 +330,11 @@ function attachSockets(
         }
         take(raw)
       })
-      ws.on('close', () => {
+      ws.on('close', (code) => {
         clearTimeout(recheck)
         turn++
+        // It said goodbye, so it was there until now. 1006 is no goodbye.
+        if (code !== 1006 && mine()) hub.alive(client)
         hub.disconnect(client, sendFn)
       })
       ws.on('error', () => {})
