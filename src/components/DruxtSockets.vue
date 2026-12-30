@@ -1,6 +1,15 @@
 <script>
 import DruxtModule from 'druxt/dist/components/DruxtModule.vue'
 
+/** A path as a channel's key: what the server does not take is escaped. */
+const keyOf = (path) =>
+  path.replace(/[^\w/.%-]/gu, (letter) => {
+    const escaped = encodeURIComponent(letter)
+    return escaped === letter
+      ? `%${letter.charCodeAt(0).toString(16).toUpperCase()}`
+      : escaped
+  })
+
 /**
  * One channel, live, as a Druxt module.
  *
@@ -54,7 +63,7 @@ export default {
 
   computed: {
     channelName() {
-      return this.channel || `page:${this.$route.path}`
+      return this.channel || `page:${keyOf(this.$route.path)}`
     },
     kind() {
       return this.channelName.split(':')[0]
@@ -92,6 +101,10 @@ export default {
       this.people = []
       this.messages = {}
       this.subscribe()
+    },
+    // The theme goes by the kind. Not `$fetch`, which Nuxt delays.
+    kind() {
+      return this.$options.fetch.call(this)
     },
     activity() {
       this.subscribe()

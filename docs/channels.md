@@ -140,8 +140,11 @@ waits for the answer. A room's secret travels in the payload:
 
 ```js
 room: {
-  authorize: (hub, channel, client, { secret }) =>
-    rooms.get(channel)?.secret === secret,
+  authorize: (hub, channel, client, { secret }) => {
+    const room = rooms.get(channel)
+    // No such room and no secret would be equal: `undefined` twice.
+    return !!room && !!secret && room.secret === secret
+  },
 }
 ```
 
@@ -223,15 +226,17 @@ page loads again. Whether that is safe depends on the sign-in:
   `hub.identify`, leave this off. The next reader of that tab would go on in
   the member's rooms.
 
-When a visitor signs out, or their session ends, the server takes the socket
+When a visitor signs out, or Drupal no longer takes their token, the server takes the socket
 out of every channel and gives it a new id. The page then joins its channels
 again, and each `authorize` is asked about who is there now. The server
-checks a signed-in socket's token with Drupal every five minutes; set
+checks the token that the page sent with Drupal every five minutes; set
 `limits: { recheckMs }` for another time, in milliseconds.
 
 A site with a sign-in of its own, such as a session cookie, calls
 `hub.identify(client, account)` from a handler. Give the account a `sub`,
 which is how the hub knows it from another, and pass `null` when it signs
-out: find its clients in `hub.clients`. The module can't check such an account, so its socket does not resume:
+out: find its clients in `hub.clients`. The server never asks again whether
+such an account's cookie is still good. The site does that, or its member stays in every channel
+until the socket closes. The module can't check such an account, so its socket does not resume:
 after a drop it joins again. A channel let into without `identify` counts as
 a visitor's, and does resume.

@@ -43,6 +43,9 @@ export const DEFAULTS = {
   resumeOnReload: false,
 }
 
+/** What the server says to a socket, and never on a channel. */
+const OWN = new Set(['hello', 'identity', 'content:changed'])
+
 /** Where a tab keeps its token while its page loads again. */
 const RESUME_KEY = 'druxt-sockets-resume'
 
@@ -86,6 +89,8 @@ export function createSockets(context, options = {}) {
   let tokenCheck = null
   /** Channels the server refused, for when the reader is signed in. */
   const refused = new Set()
+  /** Channels left with the socket down, for the server to hear of. */
+  const left = new Set()
 
   // Mounted, under Nuxt; at once anywhere else.
   const ready = new Promise((resolve) =>
@@ -156,7 +161,7 @@ export function createSockets(context, options = {}) {
    * the client the socket would be without it, and the second is the answer.
    * Any later one means the reader has changed, and is in no channel yet.
    */
-  const greeted = ({ id, name, resume: token }) => {
+  const greeted = ({ id, name, resume: token, channels = [] }) => {
     if (hellos > 1) {
       hellos--
       return false
@@ -167,6 +172,10 @@ export function createSockets(context, options = {}) {
     Object.assign(state, { id, name, signedIn: false, roles: [] })
     present.clear()
     if (renewed) rejoin([...joined.keys()])
+    // The server kept this one's channels, those left meanwhile as well.
+    for (const channel of channels)
+      if (left.has(channel)) raw({ type: 'leave', channel })
+    left.clear()
     return true
   }
 
@@ -177,9 +186,21 @@ export function createSockets(context, options = {}) {
     if (signedInNow) rejoin([...refused])
   }
 
+  /** Ends the socket there is, which has nothing more to say. */
+  const retire = () => {
+    clearInterval(tokenCheck)
+    state.connected = false
+    if (!socket) return
+    const old = socket
+    socket = null
+    old.onopen = old.onmessage = old.onclose = () => {}
+    old.close()
+  }
+
   const connect = () => {
     stopped = false
     clearTimeout(timer)
+    retire()
     // Another host for the socket, such as one beside a CDN that does not
     // pass WebSockets: the `origin` option, or `socketsOrigin` in the public
     // runtime config, which a generated page carries. The page's own host
@@ -219,23 +240,25 @@ export function createSockets(context, options = {}) {
       } catch (e) {
         return
       }
-      if (message.type === 'hello' && !greeted(message.payload)) return
-      if (message.type === 'identity') identified(message.payload)
+      // A handler may pass on any type a member sends, these too.
+      const own = !(message.channel && OWN.has(message.type))
+      if (own && message.type === 'hello' && !greeted(message.payload)) return
+      if (own && message.type === 'identity') identified(message.payload)
       if (message.type === 'error' && message.channel)
         refused.add(message.channel)
       // One that this page has left meanwhile is not kept.
       if (message.type === 'presence' && joined.has(message.channel))
         present.set(message.channel, message)
-      emit(message)
+      if (own) emit(message)
       if (message.channel && listeners.has(message.channel))
         [...listeners.get(message.channel)].forEach(({ fn }) => fn(message))
     }
-    const own = socket
+    const opened = socket
     socket.onclose = () => {
       // Another socket has taken this one's place.
-      if (socket !== own) return
-      state.connected = false
-      clearInterval(tokenCheck)
+      if (socket !== opened) return
+      socket = null
+      retire()
       if (!stopped) retry()
     }
     socket.onerror = () => {}
@@ -276,6 +299,7 @@ export function createSockets(context, options = {}) {
     const entry = joined.get(channel) || { holders: [], payload: null }
     entry.holders.push(holder)
     joined.set(channel, entry)
+    left.delete(channel)
     settle(channel, entry)
   }
 
@@ -286,7 +310,7 @@ export function createSockets(context, options = {}) {
     if (entry.holders.length) return settle(channel, entry)
     joined.delete(channel)
     present.delete(channel)
-    raw({ type: 'leave', channel })
+    if (!raw({ type: 'leave', channel })) left.add(channel)
   }
 
   /** Per channel, the bare joins, for `leave` to end the last of them. */

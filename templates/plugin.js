@@ -1,5 +1,5 @@
 import Vue from 'vue'
-import { createSockets } from '<%= options.client %>'
+import { createSockets } from <%= JSON.stringify(options.client) %>
 
 const options = <%= JSON.stringify(options) %>
 

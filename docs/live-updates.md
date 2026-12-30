@@ -64,7 +64,8 @@ mounted() {
   this.off = this.$sockets.on('content:changed', ({ payload }) => {
     // `resources` has what changed, as `[type, uuid]`. Both empty is everything.
     const { resources, tags } = payload
-    if (tags.includes('_list') || !resources.length) this.$fetch()
+    const mine = resources.some(([type]) => type === 'node--article')
+    if (mine || tags.includes('_list') || !resources.length) this.$fetch()
   })
 },
 beforeDestroy() {
@@ -95,7 +96,8 @@ Set `readTag` where Drupal can't be asked like that, as on a site that signs
 in with a session cookie, or whose JSON:API has other paths or names. It is
 called with `{ type, id }` and `{ token, user, client }`. It returns the
 resource's cache tag when this reader may read it, `true` when it has none to
-go by, or `null`:
+go by, or `null`. Node has a `fetch` of its own from version 18; on Node 16,
+import one:
 
 ```js
 sockets: {

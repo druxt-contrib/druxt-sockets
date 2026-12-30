@@ -57,7 +57,7 @@ open, and a site can add channels of its own.
 
 ## Requirements
 
-- Nuxt 2 with Druxt 0.21 or later.
+- Nuxt 2 with Druxt 0.22 or later.
 - Node 16.20.1 or later, and a site that runs on a Node server. A site of
   static files needs [somewhere else to run the socket](docs/hosting.md#on-another-host).
 - For live updates, Drupal with Purge and
@@ -87,9 +87,10 @@ open, and a site can add channels of its own.
 3. Set up Drupal to post its purges to `https://<site>/_sockets/purge`, as
    [Drupal setup](docs/drupal-setup.md#sending-purges) shows.
 
-4. Start the site with the secret you gave Drupal:
+4. Build the site, then start it with the secret you gave Drupal:
 
    ```sh
+   npx nuxt build
    DRUXT_SOCKETS_SECRET=... npx nuxt start
    ```
 
@@ -117,6 +118,8 @@ A handler on the server decides what a kind of channel does:
 // server/sockets.js
 module.exports = () => ({
   room: {
+    // For `people`, below.
+    presence: true,
     message(hub, channel, client, type, payload) {
       if (type === 'wave') hub.broadcast(channel, 'wave', { from: client.name })
     },

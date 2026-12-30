@@ -99,6 +99,8 @@ function DruxtSocketsModule(moduleOptions = {}) {
   if (secret) {
     this.addServerMiddleware({
       path: `${options.path}/purge`,
+      // Beside the socket, which is not under `router.base`.
+      prefix: false,
       handler: server.purgeHandler(server.current, {
         secret,
         ignore: options.ignore || BOOKKEEPING,

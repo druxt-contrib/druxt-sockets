@@ -18,7 +18,8 @@ whose handler sets `presence: true`.
 **A `page:` channel lets anyone in.** Whoever knows a path can join its channel
 and learn how many people have it open and what they do there, and any signed-in
 account sees their names. Nobody is on a page's channel until the site puts
-`DruxtPresence` on that page. Where some pages are not for everyone, check the
+`DruxtPresence` or a `DruxtSockets` without a `channel` on that page, or joins
+it in another way. Where some pages are not for everyone, check the
 join, or close these channels:
 
 ```js

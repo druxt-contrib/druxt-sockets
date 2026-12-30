@@ -19,6 +19,11 @@ without either.
    `[invalidations:separated_comma]`, as `text/plain`.
 4. Start the site with the same secret in `DRUXT_SOCKETS_SECRET`.
 
+For 15 seconds after a change, a page adds a `Cache-Control` header to its requests to
+Drupal. Where the site and Drupal are on different origins and `cors.config` lists its
+`allowedHeaders` by name, add `cache-control` to the list. The browser blocks those
+requests otherwise.
+
 Only a purge is told. Something that changes with time alone, such as a page
 whose cache runs out at midnight, shows it when it is next opened.
 

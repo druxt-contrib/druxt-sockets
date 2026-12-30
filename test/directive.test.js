@@ -49,6 +49,19 @@ describe('v-druxt-sockets', () => {
     )
   })
 
+  test('an element with no channel any more is not connected', async () => {
+    const $sockets = fakeSockets()
+    const wrapper = mountWith(`<section v-druxt-sockets="channel" />`, {
+      $sockets,
+      data: { channel: 'game:A' },
+    })
+    expect(wrapper.attributes('data-druxt-sockets-connected')).toBe('')
+    await wrapper.setData({ channel: '' })
+    expect(wrapper.attributes()).not.toHaveProperty(
+      'data-druxt-sockets-connected'
+    )
+  })
+
   test('an activity, from its modifier', () => {
     const $sockets = fakeSockets()
     mountWith(`<section v-druxt-sockets.editing="'page:/en'" />`, { $sockets })

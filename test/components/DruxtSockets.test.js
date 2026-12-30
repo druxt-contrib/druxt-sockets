@@ -4,6 +4,8 @@ import DruxtSockets from '../../src/components/DruxtSockets.vue'
 import { DruxtSocketsMixin } from '../../src/runtime/mixins'
 import { fakeSockets, mountModule } from './helpers'
 
+const { createHub } = require('../../src/server/hub')
+
 const tick = async (wrapper) => {
   await wrapper.vm.$nextTick()
   await wrapper.vm.$nextTick()
@@ -22,6 +24,26 @@ describe('DruxtSockets', () => {
     expect(wrapper.vm.channelKey).toBe('/en/recipes')
     wrapper.destroy()
     expect($sockets.subs).toHaveLength(0)
+  })
+
+  test.each([
+    ['/~/notes', 'page:/%7E/notes'],
+    ['/café/(1)', 'page:/caf%C3%A9/%281%29'],
+    ['/caf%C3%A9', 'page:/caf%C3%A9'],
+    [
+      `/${'レシピ'.repeat(8)}`,
+      `page:/${encodeURIComponent('レシピ').repeat(8)}`,
+    ],
+  ])('the page %s has a channel the server takes', async (path, channel) => {
+    const $sockets = fakeSockets()
+    await mountModule(DruxtSockets, {
+      mocks: { $sockets, $route: { path, meta: {} } },
+    })
+    expect($sockets.subs[0].channel).toBe(channel)
+    const send = jest.fn()
+    const hub = createHub()
+    hub.receive(hub.connect(send), JSON.stringify({ type: 'join', channel }))
+    expect(hub.members(channel)).toHaveLength(1)
   })
 
   test('sends a payload with its join, and joins again when it changes', async () => {
@@ -144,6 +166,27 @@ describe('DruxtSockets', () => {
     $sockets.deliver({ type: 'game', channel: 'game:A', payload: { turn: 3 } })
     await tick(wrapper)
     expect(wrapper.find('.themed').text()).toBe('game:A/game/A//me/true/0/3')
+  })
+
+  test('another kind of channel gets the theme of its own', async () => {
+    const localVue = createLocalVue()
+    for (const kind of ['Game', 'Room'])
+      localVue.component(`DruxtSockets${kind}`, {
+        mixins: [DruxtSocketsMixin],
+        render(h) {
+          return h('p', { class: kind }, this.channel)
+        },
+      })
+    const wrapper = await mountModule(
+      DruxtSockets,
+      { propsData: { channel: 'game:A' }, mocks: { $sockets: fakeSockets() } },
+      localVue
+    )
+    await wrapper.setProps({ channel: 'room:B' })
+    await tick(wrapper)
+    await tick(wrapper)
+    expect(wrapper.find('.Game').exists()).toBe(false)
+    expect(wrapper.find('.Room').text()).toBe('room:B')
   })
 
   test('falls back to the default theme', async () => {

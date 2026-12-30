@@ -51,6 +51,7 @@ const receive = (el, channel, sockets, context, modifiers) => {
   return () => {
     off()
     unwatch()
+    el.removeAttribute(ATTR)
   }
 }
 

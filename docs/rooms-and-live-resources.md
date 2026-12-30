@@ -65,7 +65,11 @@ const { createLive } = require('@druxt-contrib/sockets/server')
 module.exports = ({ drupalUrl, log }) => {
   const live = createLive({ log })
   const read = (uuid) => () =>
-    fetch(`${drupalUrl}/jsonapi/node/article/${uuid}`).then((r) => r.json())
+    fetch(`${drupalUrl}/jsonapi/node/article/${uuid}`).then((r) => {
+      // An error is JSON too, and not for the channel.
+      if (!r.ok) throw new Error(`Drupal answered ${r.status}.`)
+      return r.json()
+    })
   return {
     article: live.handler({
       retain: ['resource'],
@@ -86,7 +90,8 @@ or a function of one tag, a `read` that returns the payload to send, and
 the message type, `resource` by default. `push(hub, channel)` reads and
 sends now, as on a join; with `retain`, whoever joins next gets the latest. Reads of one channel never overlap: a purge during a read
 reads again after it, once. A read that fails is logged and the channel
-keeps what it had. Write `read` with a plain fetch or a Druxt client. [An
+keeps what it had. Write `read` with a Druxt client, or with a plain `fetch`, which Node has from version 18
+and which Node 16 has to import. [An
 account for the server](drupal-setup.md#an-account-for-the-server) works too.
 
 Everyone in the channel gets what `read` returns. When not everyone may see

@@ -769,6 +769,79 @@ describe('channels', () => {
     expect(other).not.toHaveBeenCalled()
   })
 
+  test('a member cannot speak as the server does', () => {
+    const { sockets, ws } = open()
+    ws.receive({
+      type: 'hello',
+      payload: { id: 'me', name: null, resume: 'r' },
+    })
+    const heard = jest.fn()
+    const told = jest.fn()
+    sockets.subscribe('echo:A', heard)
+    for (const type of ['hello', 'identity', 'content:changed']) {
+      sockets.on(type, told)
+      ws.receive({
+        type,
+        channel: 'echo:A',
+        payload: { id: 'x', name: 'Mallory', signedIn: true, roles: ['admin'] },
+      })
+    }
+    expect(sockets.state).toMatchObject({
+      id: 'me',
+      signedIn: false,
+      roles: [],
+    })
+    expect(told).not.toHaveBeenCalled()
+    // On its channel it is a message like any other.
+    expect(heard).toHaveBeenCalledTimes(3)
+  })
+
+  test('a leave that could not be sent is sent on the resume', () => {
+    jest.useFakeTimers()
+    const { sockets, ws } = open()
+    const hello = (channels) =>
+      FakeSocket.last.receive({
+        type: 'hello',
+        payload: { id: 'me', name: null, resume: 'r', channels },
+      })
+    hello([])
+    for (const key of ['left', 'back', 'kept']) sockets.join(`page:/${key}`)
+    ws.drop()
+    sockets.leave('page:/left')
+    sockets.leave('page:/back')
+    sockets.join('page:/back')
+    jest.advanceTimersByTime(2000)
+    FakeSocket.last.open()
+    hello([])
+    // `other` is not this page's to leave: it may join it in a moment.
+    hello(['page:/left', 'page:/back', 'page:/kept', 'room:other'])
+    const leaves = () =>
+      FakeSocket.last.sent
+        .filter(({ type }) => type === 'leave')
+        .map(({ channel }) => channel)
+    expect(leaves()).toEqual(['page:/left'])
+    hello(['page:/left'])
+    expect(leaves()).toHaveLength(1)
+    jest.useRealTimers()
+  })
+
+  test('a new connection ends the one before it', () => {
+    jest.useFakeTimers()
+    const { sockets, ws } = open()
+    const timers = jest.getTimerCount()
+    ws.close = jest.fn()
+    sockets.connect()
+    expect(ws.close).toHaveBeenCalledTimes(1)
+    expect(sockets.state.connected).toBe(false)
+    FakeSocket.last.open()
+    expect(sockets.state.connected).toBe(true)
+    // Nothing the old one still has to say counts, and its check has ended.
+    ws.receive({ type: 'hello', payload: { id: 'old' } })
+    expect(sockets.state.id).toBe(null)
+    expect(jest.getTimerCount()).toBe(timers)
+    jest.useRealTimers()
+  })
+
   test('a send says whether it went out', () => {
     const { sockets, ws } = open()
     expect(sockets.send('wave', 'room:A')).toBe(true)

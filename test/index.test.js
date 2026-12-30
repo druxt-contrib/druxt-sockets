@@ -1,3 +1,4 @@
+import { readFileSync } from 'fs'
 import { resolve } from 'path'
 import DruxtSocketsModule from '../src'
 const server = require('../src/server')
@@ -64,6 +65,24 @@ describe('DruxtSocketsModule', () => {
     expect(mock.options.build.transpile).toEqual(['@druxt-contrib/sockets'])
   })
 
+  test('its plugins compile whatever the path of the site', () => {
+    // As Nuxt does, with lodash's templates.
+    const render = (file, options) =>
+      readFileSync(resolve(__dirname, '../templates', file), 'utf8').replace(
+        /<%=(.*?)%>/g,
+        // eslint-disable-next-line no-new-func
+        (_, code) => new Function('options', `return ${code}`)(options)
+      )
+    for (const path of ["/work/dev's/client.js", 'C:\\new\\client.js']) {
+      const options = { client: path, directive: path }
+      for (const file of ['plugin.js', 'directive.js']) {
+        const [, from] = render(file, options).match(/^import \{.*from (.*)$/m)
+        // eslint-disable-next-line no-new-func
+        expect(new Function(`return ${from}`)()).toBe(path)
+      }
+    }
+  })
+
   test('mounts the purge endpoint only with a secret', () => {
     delete process.env.DRUXT_SOCKETS_SECRET
     const without = container()
@@ -73,7 +92,8 @@ describe('DruxtSocketsModule', () => {
     const withOption = container({ sockets: { path: '/_live' } })
     DruxtSocketsModule.call(withOption, { secret: 's' })
     expect(withOption.addServerMiddleware).toHaveBeenCalledWith(
-      expect.objectContaining({ path: '/_live/purge' })
+      // Beside the socket, which knows no `router.base` either.
+      expect.objectContaining({ path: '/_live/purge', prefix: false })
     )
 
     process.env.DRUXT_SOCKETS_SECRET = 'from-env'
