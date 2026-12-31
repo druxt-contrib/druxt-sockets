@@ -7,7 +7,7 @@
 # The same site .devtools/provision builds without Docker, on DDEV's MySQL.
 set -euo pipefail
 composer install
-drush -y site:install --site-name='druxt-module-template' standard
+drush -y site:install --site-name='druxt-sockets' standard
 # Drupal 11.5's standard profile installs only its admin theme and an admin-only
 # front page, so set Olivero and the /node listing, as .devtools/provision does.
 drush -y theme:install olivero

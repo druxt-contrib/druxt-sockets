@@ -1,15 +1,21 @@
 {
-  "name": "druxt-module-template",
+  "name": "@druxt-contrib/sockets",
   "version": "0.0.0",
-  "description": "Starting point for a Druxt module.",
+  "description": "Live updates for Druxt over a WebSocket: Drupal purges reach open pages, presence, and channels a site adds its own handlers to.",
   "keywords": [
     "druxt",
-    "module"
+    "module",
+    "websocket",
+    "live"
   ],
+  "homepage": "https://github.com/druxt-contrib/druxt-sockets#readme",
+  "bugs": {
+    "url": "https://github.com/druxt-contrib/druxt-sockets/issues"
+  },
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/druxt/module-template.git"
+    "url": "git+https://github.com/druxt-contrib/druxt-sockets.git"
   },
   "exports": {
     ".": {
