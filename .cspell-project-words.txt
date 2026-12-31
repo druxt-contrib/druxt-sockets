@@ -24,6 +24,7 @@ Druxt
 druxtjs
 esbenp
 esbuild
+fieldsets
 freetype
 gitleaks
 hverlin
@@ -33,6 +34,7 @@ jsonapi
 knip
 Ksection
 Lando
+langcode
 libfreetype
 libicu
 libjpeg
@@ -46,6 +48,7 @@ lndo
 LOCKFILES
 markdownlint
 mise
+mkdist
 networkidle
 nproc
 Nuxt
@@ -55,11 +58,16 @@ nvmrc
 opcache
 opencode
 pdo
+permessage
 pyyaml
+refetched
+refetches
 shivammathur
 siroc
 sqlite
+transpiles
 unparseable
 vfox
 viewports
 yamllint
+zoneinfo
