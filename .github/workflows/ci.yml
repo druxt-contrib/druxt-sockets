@@ -127,6 +127,16 @@ jobs:
       # adds the per-pull-request view on top and is not the gate.
       - run: npm test -- --reporters=default --reporters=jest-junit --runInBand
 
+      # The unit tests can't show that the package a site downloads installs
+      # and loads. The GitLab job has the same steps.
+      - name: Pack the module, then install the package
+        run: |
+          npm pack --pack-destination "$RUNNER_TEMP"
+          mkdir "$RUNNER_TEMP/pack-check" && cd "$RUNNER_TEMP/pack-check"
+          npm init -y > /dev/null
+          npm install "$RUNNER_TEMP"/*.tgz --legacy-peer-deps --no-audit --no-fund
+          bash "$GITHUB_WORKSPACE/scripts/check-pack.sh" "$RUNNER_TEMP/pack-check"
+
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         if: always()
         with:

@@ -66,8 +66,11 @@ const sameAccount = (a, b) =>
     ? JSON.stringify(a) === JSON.stringify(b)
     : String(a.sub) === String(b.sub)
 
-/** A channel name: a kind, a colon, and a short safe key. */
-const CHANNEL = /^[a-z][a-z-]{0,30}:[\w/.%-]{1,200}$/
+/**
+ * A channel name: a kind, a colon, and a safe key. A page's is its path, where
+ * one letter can take nine characters.
+ */
+const CHANNEL = /^[a-z][a-z-]{0,30}:[\w/.%-]{1,1000}$/
 
 /**
  * Checks a message from a client. Anything else is dropped, never trusted.

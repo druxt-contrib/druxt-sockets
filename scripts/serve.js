@@ -3,7 +3,9 @@
  *
  * Used by the pipeline so the end-to-end and visual checks run against the
  * generated example, example/nuxt/dist, rather than the dev server, whose
- * output differs. No dependencies: it runs on the same Node as the module.
+ * output differs. It runs on the same Node as the module, with the module's
+ * socket server and the example's channel kinds attached, as a site's own
+ * server would.
  *
  *   node scripts/serve.js <directory> [port]
  */
@@ -86,6 +88,10 @@ if (require.main === module) {
     process.exit(2)
   }
   const server = serve(root, Number(port))
+  const { attachSockets } = require('../src/server')
+  const handlers = require('../example/nuxt/sockets')
+  const name = require('../example/nuxt/naming')
+  attachSockets(server, { handlers: handlers(), name })
   server.on('listening', () =>
     console.log(`Serving ${resolve(root)} at http://127.0.0.1:${port}`)
   )

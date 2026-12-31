@@ -18,16 +18,17 @@
     "url": "git+https://github.com/druxt-contrib/druxt-sockets.git"
   },
   "exports": {
-    ".": {
-      "require": "./dist/index.ssr.js",
-      "import": "./dist/index.esm.js"
-    },
-    "./components/*": "./dist/components/*"
+    ".": "./dist/index.js",
+    "./server": "./dist/server/index.js",
+    "./mixins": "./dist/runtime/mixins.js",
+    "./runtime/*.js": "./dist/runtime/*.js",
+    "./components/*": "./dist/components/*",
+    "./package.json": "./package.json"
   },
-  "main": "dist/index.ssr.js",
-  "module": "dist/index.esm.js",
+  "main": "dist/index.js",
   "files": [
-    "dist"
+    "dist",
+    "templates"
   ],
   "scripts": {
     "build": "siroc build",
@@ -80,7 +81,7 @@
     "@vue/test-utils": "1.3.3",
     "babel-core": "7.0.0-bridge.0",
     "cspell": "7.3.9",
-    "druxt": "0.21.0",
+    "druxt": "0.22.0",
     "esbuild-jest": "0.5.0",
     "eslint": "8.28.0",
     "eslint-config-prettier": "8.10.0",
@@ -93,11 +94,13 @@
     "markdown-it": "14.3.3",
     "markdownlint-cli2": "0.10.0",
     "prettier": "3.3.3",
-    "regenerator-runtime": "0.14.1",
     "siroc": "0.16.0",
     "vue": "2.7.16",
     "vue-jest": "3.0.7",
     "vue-template-compiler": "2.7.16"
+  },
+  "peerDependencies": {
+    "druxt": ">=0.22.0 <2 || ^1.0.0-rc.0"
   },
   "packageManager": "npm@8.19.4",
   "engines": {
